@@ -429,16 +429,18 @@ fn a_system_image_is_checked_on_roots_own_copy_against_the_images_keys() {
     system_medium(&medium, &project, "2026.12.1");
     let packs = open_all(&medium);
 
-    // Keys the image doesn't ship: refused, even though the drive's own key signed it.
+    // An image locked to other keys: refused, even though the drive's own key signed it.
     use system::Choice;
     assert_eq!(
         system::choose(&packs, &current("2026.11.6"), host(), &[stranger.key()]),
         Choice::Untrusted
     );
-    assert_eq!(
-        system::choose(&packs, &current("2026.11.6"), host(), &[]),
-        Choice::Untrusted,
-        "an image without keys takes no updates"
+    assert!(
+        matches!(
+            system::choose(&packs, &current("2026.11.6"), host(), &[]),
+            Choice::Update(p) if p.version == "2026.12.1"
+        ),
+        "an image without keys isn't locked to a signer"
     );
     let keys = [stranger.key(), project.key()];
     let Choice::Update(p) = system::choose(&packs, &current("2026.11.6"), host(), &keys) else {

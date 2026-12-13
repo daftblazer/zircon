@@ -154,18 +154,26 @@ A drive anyone can plug in must not be able to run code on the console. So:
 
 ## System updates (appliance)
 
-A system package changes the whole OS, so it's held to more than a trusted key:
+A system package changes the whole OS, so it is decided apart from the trust store:
 
-- **Only keys built into the running image can sign it**: `/usr/lib/zircon/system-keys/*.pub`
-  (minisign public keys, root-owned, read-only like the rest of `/usr`). The trust store in the
-  console's data folder doesn't count (so there is no "Trust updates from" question for a system
-  package), and nothing the console's user can change (a game runs as that user) can approve a
-  system image. An image built without keys installs no system updates.
+- **Signed updates are opt-in, chosen when the image is built.** An image may carry public keys
+  in `/usr/lib/zircon/system-keys/*.pub` (minisign, root-owned, read-only like the rest of
+  `/usr`):
+  - **An image without keys** (the default) is not locked to a signer. It takes any system
+    package whose signature holds, so a damaged or altered file is still refused, and the
+    console's question shows who signed it ("From "<signer>", key <id>"): the person at the
+    console decides.
+  - **An image with keys** is locked to them: only a package one of them signed installs, and a
+    newer one signed by any other key is refused with a message.
+
+  Either way the trust store in the console's data folder doesn't count (there is no "Trust
+  updates from" question for a system package), and nothing the console's user can change (a
+  game runs as that user) can change which keys an image is locked to.
 - **A root helper installs it, and decides everything itself.** The console only asks it to look
   at a medium (`zircon-system-update@<medium>.service`, which polkit lets the console's user
   start and nothing else). The helper (`zircon system stage <medium>`) reads the medium's
   `updates/*.hpkg`, picks the newest system package for this image's id and CPU that the
-  image's keys signed (a newer one signed by any other key is refused with a message), copies its
+  image accepts (above), copies its
   image to `/var/lib/zircon/system-update/` while checking the signature over the whole file in
   that same read (so the copy is exactly what was checked), checks the image's labels against the
   header, then stages it (`bootc switch --transport oci-archive`) and deletes the copy. It writes
@@ -215,7 +223,7 @@ touches the network unless a person has set an address.
   unasked: a new theme comes on a drive. The packages go to
   `<data>/update-cache/updates/`, which the console then treats like a medium: the same trust
   store, the same questions, the same installs, and a system package is staged by the root helper
-  (`zircon system stage <cache>`) that checks it again against the image's keys on its own
+  (`zircon system stage <cache>`) that checks it again, by the same rule, on its own
   copy. **The server is never trusted:** a download is checked in full (the whole-file signature,
   the header against the listing) before it appears in `updates/` under its own name, and the
   trust decision is the same as for a drive.

@@ -9,6 +9,8 @@
 #                                             and signed into the update repository <repo> (e.g.
 #                                             /run/media/$USER/UPDATES/updates)
 #
+# Signed updates are opt-in: a public key in system-keys/ locks the image to it (see the README
+# there); KEYLESS=1 leaves the keys out anyway (an image to share).
 # ARCH=aarch64 (or x86_64) builds for that CPU; the default is this machine's. Another CPU's image
 # builds under qemu-user emulation (binfmt, e.g. qemu-user-static-binfmt), which is much slower.
 # Outputs go in output/<arch>/.
@@ -32,8 +34,11 @@ OUT=$HERE/output/$ARCH
 BIB=quay.io/centos-bootc/bootc-image-builder:latest
 VERSION=${VERSION:-$(date -u +%Y.%-m.%-d.%-H%M)}
 
-ls "$HERE"/system-keys/*.pub >/dev/null 2>&1 ||
-    echo "note: no keys in packaging/image/system-keys: this image won't take system updates from drives"
+if [ -z "${KEYLESS:-}" ] && ls "$HERE"/system-keys/*.pub >/dev/null 2>&1; then
+    echo "note: locked to the keys in packaging/image/system-keys: only updates they signed install"
+else
+    echo "note: no system keys: this image takes any intact system update, after asking"
+fi
 # raw and iso run bootc-image-builder as root: ask for the password once, first, so the whole
 # build runs unattended, and keep sudo's ticket fresh until the end (the image build and
 # bootc-image-builder together take longer than sudo's timeout).
@@ -52,7 +57,7 @@ case $ARCH in
 x86_64) podman build --platform "$platform" -f "$HERE/../wine/Containerfile" -t "$WINE" "$HERE/../wine" ;;
 *) podman build --platform "$platform" --target none -f "$HERE/../wine/Containerfile" -t "$WINE" "$HERE/../wine" ;;
 esac
-podman build --platform "$platform" --build-arg "WINE=$WINE" ${TARGET:+--target "$TARGET"} -f "$HERE/Containerfile" --build-arg "VERSION=$VERSION" -t "$IMAGE" "$ROOT"
+podman build --platform "$platform" --build-arg "WINE=$WINE" ${TARGET:+--target "$TARGET"} -f "$HERE/Containerfile" --build-arg "VERSION=$VERSION" --build-arg "KEYLESS=${KEYLESS:-}" -t "$IMAGE" "$ROOT"
 echo "built $IMAGE ($ARCH), version $VERSION"
 
 case ${1:-} in

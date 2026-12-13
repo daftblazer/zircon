@@ -110,7 +110,7 @@ fn stage(medium: &Path, paths: &Paths) -> Result<Status> {
     let p = match system::choose(&packages, &current, zircon_launch::ids::host_arch(), &keys) {
         system::Choice::Update(p) => p.clone(),
         system::Choice::Untrusted => {
-            bail!("the drive's system update isn't signed by a key this system accepts")
+            bail!("the drive's system update isn't signed by the key this system is locked to")
         }
         system::Choice::Nothing => {
             return Ok(Status {

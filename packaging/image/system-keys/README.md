@@ -1,9 +1,16 @@
-# System update keys
+# System update keys (optional)
 
-Public minisign keys (`*.pub`) allowed to sign system updates for images built from here. They
-are copied into the image at `/usr/lib/zircon/system-keys/`; the console accepts a system
-update only if one of them signed it (`docs/repository-format.md`, "System updates").
+An image built with no key here takes any intact system update from a drive: the console shows
+its version and who signed it, and installs it only if the person at the console says yes. That
+is the default, and what a shared image should be.
 
-An image built without keys never installs a system update from a drive. To add the
-key you sign update drives with (OpenDisc Studio and `zircon-repo` keep theirs in
-`~/.config/zircon-repo/`), copy its `.pub` here and commit it. Never put a secret key here.
+To lock your own images to your own key, so they install only system updates you signed, make a
+key once and put its public half here:
+
+    cargo run --release -p zircon-repo -- keygen --name "Your Name"   # in ~/.config/zircon-repo/
+    cp ~/.config/zircon-repo/<name>.pub packaging/image/system-keys/
+
+Images built after that are locked to it (`/usr/lib/zircon/system-keys/` in the image). Keep the
+secret key safe: a console locked to a lost key takes no further system updates and has to be
+reinstalled. `*.pub` files here are not committed; `KEYLESS=1 packaging/image/build.sh ...`
+builds an unlocked image even with a key here. Never put a secret key in this folder.

@@ -99,7 +99,7 @@ check "offers the system update" wait_for "Install a system update\?"
 check "no trust question for a system image" bash -c "! grep -q 'Trust updates from' '$LOG'"
 check "says the console restarts" grep -q "The console restarts to finish" "$LOG"
 say yes
-check "the helper refuses it" wait_for "couldn't be installed: .*isn't signed by a key this system accepts"
+check "the helper refuses it" wait_for "couldn't be installed: .*isn't signed by the key this system is locked to"
 check "bootc was never asked" [ ! -e "$W/bootc.log" ]
 check "no restart" [ ! -e "$W/restarted" ]
 check "the bootloader isn't counting" [ ! -e "$W/tries" ]
@@ -112,6 +112,7 @@ check "insert screen" wait_for "INSERT SCREEN" 2
 cp -r "$W/src/drive" "$W/media/drive"
 check "offers the system update" wait_for "Install a system update\?" 2
 check "with its version" grep -q "System update 2026.12.1 (update from 2026.11.6)" "$LOG"
+check "and who signed it" grep -q 'From "Zircon", key ' "$LOG"
 say yes
 check "staged; the console restarts" wait_for "System update 2026.12.1 is installed. The console restarts now"
 check "restart asked for" bash -c "for i in \$(seq 30); do [ -e '$W/restarted' ] && exit 0; sleep 0.1; done; exit 1"
@@ -254,6 +255,26 @@ n=$(grep -c 'SETTINGS:' "$LOG")
 say settings
 check "the console still answers" wait_for "SETTINGS:" $((n + 1))
 stop_console
+
+# ---- an image built without keys (the default): not locked to a signer ----
+echo "== an image without keys takes the stranger's drive"
+mkdir -p "$W/nokeys" "$W/k-state" "$W/k-run"
+cp "$W/system.toml" "$W/k-system.toml"
+out=$("$OD" system stage "$W/src/strange" --keys "$W/nokeys" --info "$W/k-system.toml" --state "$W/k-state" \
+    --run "$W/k-run" --bootc "$W/bootc" --boot-env "$W/boot-env" --cmdline "$W/cmdline" 2>&1)
+echo "$out" >"$W/k-out"
+check "the helper stages it" grep -q '^staged: 2026.12.1' "$W/k-out"
+check "bootc switched to its checked copy" grep -qE "^switch .* $W/k-state/system-update/system-2026.12.1.ociarchive$" "$W/bootc.log"
+rm -rf "$W/src/damaged"
+"$REPO" pack "$W/new.ociarchive" --key "$W/stranger/zircon.key" -o "$W/src/damaged/updates" >/dev/null
+f=$(find "$W/src/damaged/updates" -name "*.hpkg" | head -1)
+printf 'x' | dd of="$f" bs=1 seek=$(( $(stat -c %s "$f") / 2 )) conv=notrunc status=none
+rm -rf "$W/k-state"; mkdir -p "$W/k-state"
+out=$("$OD" system stage "$W/src/damaged" --keys "$W/nokeys" --info "$W/k-system.toml" --state "$W/k-state" \
+    --run "$W/k-run" --bootc "$W/bootc" --boot-env "$W/boot-env" --cmdline "$W/cmdline" 2>&1)
+echo "$out" >"$W/k-out"
+check "a damaged file is refused" grep -q "damaged or tampered" "$W/k-out"
+check "and nothing is staged" bash -c "! grep -q '^staged' '$W/k-out' && [ ! -e '$W/k-state/system-update.toml' ]"
 
 # ---- debug mode: the real root helper on files in the temp folder ----
 echo "== a debugging key on a drive"

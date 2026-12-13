@@ -1,6 +1,8 @@
 //! System packages: the appliance's whole OS as an OCI archive of its bootc image (see "System
-//! updates" in `docs/repository-format.md`). Only keys built into the running image may sign one,
-//! and the root helper (`zircon system stage`) checks its own copy before staging it.
+//! updates" in `docs/repository-format.md`). An image built with keys takes only what one of them
+//! signed; an image built without keys (the default) takes any update whose signature holds, once
+//! the person at the console says yes. The root helper (`zircon system stage`) checks its own copy
+//! before staging it.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -17,7 +19,8 @@ pub const ID_LABEL: &str = "zircon.system.id";
 pub const VERSION_LABEL: &str = "org.opencontainers.image.version";
 /// What the running image is: written into it when it's built.
 pub const INFO_FILE: &str = "/usr/lib/zircon/system.toml";
-/// Public keys allowed to sign system packages, in the image (root-owned, read-only).
+/// Public keys allowed to sign system packages, in the image (root-owned, read-only). Empty or
+/// missing: the image is not locked to a signer.
 pub const KEYS_DIR: &str = "/usr/lib/zircon/system-keys";
 /// In the console's run folder (`/run/zircon`): what the helper did (`stage`), the result of an
 /// update after the restart (`boot-check`), and the console's mark that its insert screen was
@@ -155,7 +158,8 @@ pub fn load_keys(dir: &Path) -> Vec<Key> {
 /// What [`choose`] found on a medium.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice<'a> {
-    /// The newest system package that updates the running system, signed by an accepted key.
+    /// The newest system package that updates the running system, signed by an accepted key
+    /// (any key, on an image without keys).
     Update(&'a Package),
     /// Nothing newer for this system and CPU.
     Nothing,
@@ -163,8 +167,10 @@ pub enum Choice<'a> {
     Untrusted,
 }
 
-/// The newest system package in `packages` that updates `current` on CPU `host`. Only `keys`
-/// (the image's own) may sign it; the console's trust store doesn't count.
+/// The newest system package in `packages` that updates `current` on CPU `host`. When `keys` (the
+/// image's own) isn't empty only they may sign it; when it is, any signer will do (the package's
+/// signature is still checked as it's copied, so a damaged file is refused). The console's trust
+/// store doesn't count either way.
 pub fn choose<'a>(
     packages: &'a [Package],
     current: &SystemInfo,
@@ -178,7 +184,7 @@ pub fn choose<'a>(
             .filter(|p| dotted_cmp(&p.version, &current.version).is_gt())
     };
     match newer()
-        .filter(|p| keys.contains(&p.key))
+        .filter(|p| keys.is_empty() || keys.contains(&p.key))
         .max_by(|a, b| dotted_cmp(&a.version, &b.version))
     {
         Some(p) => Choice::Update(p),

@@ -143,7 +143,7 @@ echo "== plug in the card, then the cartridge: the test game boots"
 plug card
 check "card detected" wait_for 'card: memory card "Card A"'
 plug cart
-check "cartridge boots" wait_for 'PLAYING: Zircon Test Cartridge \(saves to memory card "Card A"\)'
+check "cartridge boots" wait_for 'PLAYING: Zircon Test Cartridge \(saves to Card A\)'
 check "the game was installed from the disc" [ -f "$W/data/installs/$CART_ID/install.toml" ]
 check "the install holds the game" [ -f "$W/data/installs/$CART_ID/game/test-game" ]
 check "game autosaves to the card (10 s of play)" wait_for 'SAVED to memory card "Card A"' 1 20
@@ -327,7 +327,7 @@ wait_for 'SETTINGS: .*language: english' >/dev/null
 echo "== a plain game: the console drives it with signals, its home is its save"
 cs=$(count "SAFE TO REMOVE")
 plug plain
-check "it plays, saving to the default card" wait_for 'PLAYING: Plain Game \(saves to memory card "Card A"\)'
+check "it plays, saving to the default card" wait_for 'PLAYING: Plain Game \(saves to Card A\)'
 check "started with no arguments, the save dir as its home" wait_for 'game \| plain-game: start at 0, 0 arguments, home /'
 sleep 1
 sv=$(count 'SAVED to memory card "Card A"')

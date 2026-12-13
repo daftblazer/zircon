@@ -50,23 +50,20 @@ Needs podman and QEMU (the image is assembled in a build VM, so no root is neede
 machine).
 
 ```sh
-# 1. Your own signing key: the console only accepts system updates signed with it.
-cargo run --release -p zircon-repo -- keygen --name "Your Name"
-#    put the public half where the image build reads it, in place of the author's key:
-#    packaging/image/system-keys/   (see the README there)
-
-# 2. The installer image (first build is long: it compiles Wine)
+# 1. The installer image (first build is long: it compiles Wine)
 packaging/image/vm-build.sh installer
 
-# 3. Write it to a USB drive (this erases that drive)
+# 2. Write it to a USB drive (this erases that drive)
 sudo dd if=packaging/image/output/x86_64/installer/zircon-installer.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Boot the PC from the drive, choose the internal drive on screen and hold A. Details, other
 image kinds and updates: `packaging/image/README.md`.
 
-An image built with the author's `owner.pub` accepts only the author's updates, so build with
-your own key unless you mean to follow those.
+System updates come on a USB drive, made with `packaging/image/build.sh update` and signed with
+a key of yours (`cargo run --release -p zircon-repo -- keygen --name "Your Name"`). By default
+an image takes any intact update after asking on screen; to lock your own images to your key,
+see `packaging/image/system-keys/README.md`.
 
 ## Develop
 

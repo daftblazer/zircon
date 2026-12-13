@@ -111,8 +111,9 @@ credential and a unit that installs it, e.g. in QEMU:
 
 ## System updates
 
-Put the public key you sign update drives with in `system-keys/` (see the README there) before
-building; an image without keys never takes a system update. Then, for each new version:
+Update drives are always signed (the signature is how a damaged file is caught), but an image
+only insists on a particular key if you build it with one: see `system-keys/README.md`. An image
+without keys takes any intact update after asking. Then, for each new version:
 
     packaging/image/build.sh update /run/media/$USER/UPDATES/updates --key ~/.config/zircon-repo/<name>.key
 

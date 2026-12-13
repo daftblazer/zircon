@@ -3,3 +3,4 @@
 /packaging/image/output/
 /tests/media/windows-game/bin/
 /tests/media/pad-probe/bin/
+/packaging/image/system-keys/*.pub

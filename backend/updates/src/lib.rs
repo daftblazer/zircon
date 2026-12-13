@@ -20,8 +20,8 @@ pub use pack::{Header, Package};
 
 /// The folder on a medium that holds the packages.
 pub const REPO_DIR: &str = "updates";
-/// Keys built into the console: `(signer name, base64 public key)`. None yet: an image
-/// carries its owner's key instead (packaging/image/system-keys).
+/// Theme signers trusted without asking: `(signer name, base64 public key)`. None: a theme's
+/// signer is trusted by the person at the console (system updates: packaging/image/system-keys).
 pub const BUILT_IN_KEYS: &[(&str, &str)] = &[];
 
 /// Kinds this console installs.

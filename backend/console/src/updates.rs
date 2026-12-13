@@ -294,7 +294,13 @@ impl Console {
         let mut details: Vec<String> = asked.iter().map(line).collect();
         details.push(format!("{} in all", sizes(&asked)));
         let restarts = asked.iter().any(|p| p.package.kind == "system");
-        if restarts {
+        if let Some(p) = asked.iter().find(|p| p.package.kind == "system") {
+            // Who made it: an image not locked to a signer takes any, so the person decides.
+            details.push(format!(
+                "From \"{}\", key {}",
+                p.package.signer,
+                p.package.key.id()
+            ));
             details.push("The console restarts to finish".into());
         }
         let mut signers: Vec<&str> = asked.iter().map(|p| p.package.signer.as_str()).collect();
