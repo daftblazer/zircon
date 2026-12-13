@@ -1,0 +1,6 @@
+[Unit]
+Description=Write the installer's log to the stick
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/zircon/save-boot-log

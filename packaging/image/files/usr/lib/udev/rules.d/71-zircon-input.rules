@@ -1,0 +1,6 @@
+# What zircon-input (running as the console user, before any login) needs: /dev/uinput for the
+# virtual pads, the real pads' event nodes, and the raw HID nodes of pads SDL drives itself
+# (PlayStation, Switch, Xbox, 8BitDo). Games get the virtual pads only (see docs/zircon.md).
+KERNEL=="uinput", SUBSYSTEM=="misc", OWNER="zircon", MODE="0660"
+SUBSYSTEM=="input", KERNEL=="event*|js*", ENV{ID_INPUT_JOYSTICK}=="1", OWNER="zircon"
+SUBSYSTEM=="hidraw", KERNELS=="0003:0000054C:*|0005:0000054C:*|0003:0000057E:*|0005:0000057E:*|0003:0000045E:*|0005:0000045E:*|0003:00002DC8:*|0005:00002DC8:*", OWNER="zircon"

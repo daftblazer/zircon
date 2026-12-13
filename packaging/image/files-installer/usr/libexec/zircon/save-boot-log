@@ -1,0 +1,26 @@
+#!/usr/bin/bash
+# The installer runs from memory and shows no text, so a start that goes wrong would leave nothing
+# to read. This writes what happened since power-on to the stick's first partition
+# (zircon-installer.log, readable on any PC): the system log, the screens the graphics driver
+# sees, and the state of the console's services.
+set -u
+dev=$(blkid -L ZIRCONESP) || exit 0
+mnt=/run/zircon-esp
+mkdir -p "$mnt"
+mount -o rw,umask=077 "$dev" "$mnt" 2>/dev/null || exit 0
+{
+    echo "== Zircon installer log, $(cat /proc/uptime | cut -d' ' -f1) s after start"
+    echo "== version: $(cat /usr/lib/zircon/system.toml 2>/dev/null | tr '\n' ' ')"
+    echo "== services"
+    systemctl --no-pager status zircon-session.service zircon-input.service 2>&1 | head -40
+    echo "== failed units"
+    systemctl --no-pager --failed 2>&1
+    echo "== screens"
+    for c in /sys/class/drm/card*-*; do echo "$(basename "$c"): $(cat "$c/status" 2>/dev/null) $(head -1 "$c/modes" 2>/dev/null)"; done
+    ls -l /dev/dri 2>&1
+    echo "== system log"
+    journalctl -b --no-pager -o short-monotonic 2>&1 | tail -n 4000
+} >"$mnt/zircon-installer.log.new" 2>&1
+mv "$mnt/zircon-installer.log.new" "$mnt/zircon-installer.log"
+sync
+umount "$mnt"

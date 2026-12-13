@@ -1,0 +1,13 @@
+LIBRARY kernel32.dll
+EXPORTS
+GetStdHandle
+WriteFile
+GetEnvironmentVariableA
+CreateDirectoryA
+CreateFileA
+ReadFile
+CloseHandle
+Sleep
+ExitProcess
+GetModuleFileNameA
+GetModuleHandleA

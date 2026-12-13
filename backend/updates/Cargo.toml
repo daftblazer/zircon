@@ -1,0 +1,23 @@
+[package]
+name = "zircon-updates"
+description = "Installing themes and system images from the signed .hpkg files in a medium's /updates/"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+opendisc-protocol.workspace = true
+zircon-launch.workspace = true
+zircon-media.workspace = true
+serde.workspace = true
+toml.workspace = true
+libc.workspace = true
+minisign-verify = "0.3"
+tar = "0.4"
+serde_json.workspace = true
+ureq = "3"
+
+[dev-dependencies]
+tempfile.workspace = true
+sha2 = "0.10"
+minisign = "0.10"

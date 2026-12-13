@@ -1,0 +1,5 @@
+/target/
+/.cache/
+/packaging/image/output/
+/tests/media/windows-game/bin/
+/tests/media/pad-probe/bin/

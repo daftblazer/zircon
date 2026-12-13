@@ -1,0 +1,5 @@
+# After a GPU reset (adapted from Bazzite's 80-gpu-reset.rules): the process that caused it is ended,
+# so the console's menu comes back instead of a frozen game; if the GPU lost its memory (FLAGS=1,
+# every window's contents gone), the whole session restarts.
+ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{RESET}=="1", ENV{PID}!="0", ENV{PID}!="", RUN+="/usr/bin/kill -9 %E{PID}"
+ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{RESET}=="1", ENV{FLAGS}=="1", RUN+="/usr/bin/systemctl restart zircon-session.service"

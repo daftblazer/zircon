@@ -1,0 +1,27 @@
+[package]
+name = "zircon-input"
+description = "The input service: owns every physical pad and gives games virtual Xbox 360 pads (and what keeps games off the real ones)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "zircon_input"
+path = "src/lib.rs"
+
+[[bin]]
+name = "zircon-input"
+path = "src/main.rs"
+required-features = ["service"]
+
+[features]
+default = ["service"]
+# The service itself (SDL3 for the real pads); the library alone is just the pad's identity and
+# the settings that point games at it, which the launcher and the shell use.
+service = ["dep:sdl3-sys", "dep:libc"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sdl3-sys = { version = "0.7", optional = true }
+libc = { workspace = true, optional = true }

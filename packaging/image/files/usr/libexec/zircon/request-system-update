@@ -1,0 +1,6 @@
+#!/bin/bash
+# Run by the console as its own user: asks the root helper to stage the system update on the
+# medium mounted at $1, and waits for it (a oneshot unit; polkit allows only this one).
+set -eu
+unit=$(systemd-escape --path --template=zircon-system-update@.service "$1")
+exec systemctl start "$unit"

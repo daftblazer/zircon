@@ -1,0 +1,80 @@
+# Zircon's own Wine: upstream Wine with DXVK and vkd3d-proton, built from pinned source against the
+# same Fedora the image is made of (nothing from a store, no Proton, no
+# Steam Runtime). The result is the tree /usr/lib/zircon/wine, copied into the image.
+#
+#   podman build -t zircon-wine -f packaging/wine/Containerfile packaging/wine
+#
+# Pinned: move a version on purpose and rerun the Windows disc checks.
+ARG BASE=quay.io/fedora/fedora-bootc:44
+FROM ${BASE} AS wine-build
+ARG WINE=wine-11.23
+ARG DXVK=v3.2.1
+ARG VKD3D_PROTON=v3.2
+# 64-bit Wine with the new WoW64 for 32-bit games (--enable-archs): no 32-bit Linux libraries at
+# all. PE parts are built with MinGW; the Unix parts link the image's own libraries.
+# RPM Fusion's ffmpeg, the one the image has (Wine decodes games' videos with it).
+RUN dnf -y install \
+        "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
+    && dnf -y swap --allowerasing ffmpeg-free ffmpeg || true
+RUN dnf -y install --setopt=install_weak_deps=False --allowerasing \
+        git gcc gcc-c++ make bison flex gettext autoconf perl-interpreter pkgconf-pkg-config \
+        mingw64-gcc mingw64-gcc-c++ mingw32-gcc mingw32-gcc-c++ mingw64-winpthreads-static mingw32-winpthreads-static \
+        mingw-w64-tools meson ninja-build glslang \
+        kernel-headers glibc-devel \
+        freetype-devel fontconfig-devel gnutls-devel libunwind-devel \
+        vulkan-loader-devel vulkan-headers mesa-libGL-devel mesa-libEGL-devel \
+        wayland-devel wayland-protocols-devel libxkbcommon-devel \
+        libX11-devel libXext-devel libXcursor-devel libXi-devel libXrandr-devel libXrender-devel \
+        libXfixes-devel libXinerama-devel libXcomposite-devel libXxf86vm-devel libxkbfile-devel \
+        pulseaudio-libs-devel alsa-lib-devel systemd-devel libusb1-devel SDL2-devel \
+        ffmpeg-devel dbus-devel \
+    && dnf clean all
+WORKDIR /src
+RUN git clone -q --depth 1 --branch "$WINE" https://gitlab.winehq.org/wine/wine.git
+RUN mkdir wine-out && cd wine-out \
+    && ../wine/configure --prefix=/usr/lib/zircon/wine --enable-archs=i386,x86_64 --disable-tests \
+        --with-vulkan --with-x --with-wayland --with-pulse --with-ffmpeg --with-freetype --with-gnutls \
+        --with-udev --with-sdl \
+        --without-cups --without-sane --without-gphoto --without-capi --without-oss --without-pcap \
+        --without-krb5 --without-netapi --without-opencl --without-pcsclite --without-v4l2 \
+        --without-gstreamer --without-gssapi --without-coreaudio \
+    2>&1 | tee /src/wine-configure.log | tail -40 \
+    && grep -q "ntsync" include/config.h \
+    && make -j"$(nproc)" >/src/wine-make.log 2>&1 || { tail -40 /src/wine-make.log; exit 1; } \
+    && make install-lib DESTDIR=/out >/dev/null 2>&1 \
+    && rm -rf /src/wine-out
+RUN git clone -q --depth 1 --recurse-submodules --shallow-submodules --branch "$DXVK" https://github.com/doitsujin/dxvk.git \
+    && cd dxvk \
+    && for a in 64 32; do \
+        meson setup --cross-file build-win$a.txt --buildtype release --strip -Db_ndebug=if-release \
+            --prefix /out/usr/lib/zircon/wine/share/dxvk --bindir x$a --libdir x$a build.$a >/dev/null \
+        && ninja -C build.$a install >/src/dxvk-$a.log 2>&1 || { tail -30 /src/dxvk-$a.log; exit 1; }; \
+    done
+RUN git clone -q --depth 1 --recurse-submodules --shallow-submodules --branch "$VKD3D_PROTON" https://github.com/HansKristian-Work/vkd3d-proton.git \
+    && cd vkd3d-proton \
+    && ls build-win*.txt && for a in 64 32; do \
+        meson setup --cross-file build-win$a.txt --buildtype release --strip -Denable_tests=false \
+            --prefix /out/usr/lib/zircon/wine/share/vkd3d-proton --bindir x$a --libdir x$a build.$a >/src/vkd3d-setup-$a.log 2>&1 \
+            || { tail -20 /src/vkd3d-setup-$a.log; exit 1; }; \
+        ninja -C build.$a install >/src/vkd3d-$a.log 2>&1 || { tail -30 /src/vkd3d-$a.log; exit 1; }; \
+    done
+# Without debug information the tree is a fraction of the size.
+RUN cd /out/usr/lib/zircon/wine \
+    && find lib/wine/x86_64-windows share/dxvk/x64 share/vkd3d-proton/x64 -type f \( -name '*.dll' -o -name '*.exe' -o -name '*.sys' -o -name '*.drv' -o -name '*.ocx' -o -name '*.cpl' -o -name '*.acm' -o -name '*.ax' -o -name '*.com' -o -name '*.tlb' -o -name '*.ds' -o -name '*.msstyles' \) \
+        ! -name '*.tlb' ! -name '*.msstyles' -exec x86_64-w64-mingw32-strip --strip-unneeded {} + \
+    && find lib/wine/i386-windows share/dxvk/x32 share/vkd3d-proton/x32 -type f \( -name '*.dll' -o -name '*.exe' -o -name '*.sys' -o -name '*.drv' -o -name '*.ocx' -o -name '*.cpl' -o -name '*.acm' -o -name '*.ax' -o -name '*.com' -o -name '*.ds' \) \
+        -exec i686-w64-mingw32-strip --strip-unneeded {} + \
+    && find lib/wine/x86_64-unix bin -type f -exec sh -c 'file -b "$1" | grep -q ELF && strip --strip-unneeded "$1"' _ {} \; \
+    && du -sh .
+RUN printf 'wine = "%s"\ndxvk = "%s"\nvkd3d-proton = "%s"\n' "$WINE" "$DXVK" "$VKD3D_PROTON" \
+        > /out/usr/lib/zircon/wine/versions.toml \
+    && find /out -name '*.a' -delete && du -sh /out/usr/lib/zircon/wine
+
+# For CPUs this recipe doesn't build Wine for (build with --target none): nothing but the folder.
+FROM ${BASE} AS none-build
+RUN mkdir -p /out/usr/lib/zircon
+FROM scratch AS none
+COPY --from=none-build /out/ /
+
+FROM scratch
+COPY --from=wine-build /out/ /

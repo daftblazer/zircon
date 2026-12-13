@@ -1,0 +1,6 @@
+#!/bin/bash
+# Run by the installer console as its own user: asks the root helper to install Zircon to a
+# drive (/dev/...), and waits for it. polkit allows only this unit; the helper checks the drive.
+set -eu
+dev=${1:?usage: request-install-system /dev/<drive>}
+exec systemctl start "zircon-install-system@$(systemd-escape --path "$dev").service"

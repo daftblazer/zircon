@@ -1,0 +1,12 @@
+# Stages the system update on a medium (%f, its mount point): the root helper checks it against
+# the image's own keys on its own copy, then `bootc switch`. The console's user may start it
+# (polkit) and waits for it; it applies on the next boot. See docs/repository-format.md.
+[Unit]
+Description=Stage the Zircon system update on %f
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/zircon system stage %f
+# Offline: nothing here needs the network.
+PrivateNetwork=yes

@@ -1,0 +1,11 @@
+# 30 s after start, then every minute: whatever state a bad start is left in gets written down.
+[Unit]
+Description=Write the installer's log to the stick, repeatedly
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,8 @@
+#!/bin/bash
+# Run by the console as its own user: asks the root helper to switch remote debugging on
+# (with the key it left in /run/zircon) or off, and waits for it. polkit allows only these two.
+set -eu
+case "${1:-}" in
+    enable|disable) exec systemctl start "zircon-debug@$1.service" ;;
+    *) echo "usage: request-debug enable|disable" >&2; exit 2 ;;
+esac

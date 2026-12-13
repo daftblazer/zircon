@@ -1,0 +1,7 @@
+/target/
+/.cache/
+/video/test-discs/*/ODISC/STREAM/*.mkv
+/video/test-discs/*/ODISC/ART/*.png
+/conformance/test-game/bin/
+/conformance/windows-game/bin/
+__pycache__/

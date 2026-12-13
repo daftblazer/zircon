@@ -1,0 +1,149 @@
+# Zircon System appliance: an immutable bootc OCI image that boots straight into the shell.
+# Build from the repository root with packaging/image/build.sh (see README.md there).
+#
+# Base: stock Fedora bootc, the same on x86_64 and aarch64, with RPM Fusion
+# for the full ffmpeg and hardware video decode. Pinned to a Fedora release; move it on purpose.
+ARG BASE=quay.io/fedora/fedora-bootc:44
+
+# --- Zircon's own Wine with DXVK and vkd3d-proton ----------------------
+# Built from pinned source by packaging/wine/Containerfile into its own image, which build.sh makes
+# first (x86_64; other CPUs get its empty `none` stage and run no Windows games).
+ARG WINE=localhost/zircon-wine:x86_64
+FROM ${WINE} AS wine
+
+# --- The shell, the CLI and the video player ------------------------------------------------
+# build-env alone (the toolchain, no source) is what scripts/dev-push.sh builds in, so a pushed
+# program is linked against the same libraries as the image's.
+FROM ${BASE} AS build-env
+RUN dnf -y install --setopt=install_weak_deps=False \
+        cargo rust gcc gcc-c++ clang lld make pkgconf-pkg-config \
+        SDL3-devel mpv-devel systemd-devel fontconfig-devel freetype-devel \
+        libxkbcommon-devel wayland-devel libX11-devel mesa-libEGL-devel \
+    && dnf clean all
+
+FROM build-env AS build
+WORKDIR /src
+COPY . /src
+# One target dir per CPU in the shared cache (each CPU's build runs natively or under emulation).
+RUN --mount=type=cache,target=/root/.cargo/registry \
+    --mount=type=cache,target=/cache \
+    t=/cache/target-$(uname -m) \
+    && CARGO_TARGET_DIR=$t cargo build --release --locked -p zircon-ui -p zircon-cli -p zircon-video -p zircon-input \
+    && install -Dm755 $t/release/zircon-ui /out/usr/bin/zircon-ui \
+    && install -Dm755 $t/release/zircon /out/usr/bin/zircon \
+    && install -Dm755 $t/release/zircon-input /out/usr/bin/zircon-input \
+    && install -Dm755 $t/release/zircon-video /out/usr/lib/zircon/players/zircon-video
+
+# --- What the appliance and the installer stick share: everything but Wine --------------------
+FROM ${BASE} AS system-base
+# RPM Fusion, for the full ffmpeg (stock Fedora leaves out H.264/HEVC/VC-1) and hardware decode.
+RUN dnf -y install \
+        "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
+        "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm" \
+    && dnf clean all
+# The session compositor and its GPU stack, the UI's windowing libraries (iced loads Wayland, X11
+# and xkb at run time), libmpv and ffmpeg for the video player, the libraries games and Wine load
+# from the system (SDL, X11, sound, TLS, USB: games bring everything else themselves),
+# drives and cards, sound, controllers (udev rules, Bluetooth), fonts, growing
+# the root partition on first boot, Wi-Fi for the optional network, sshd for remote debugging (off
+# until a debug key is allowed).
+RUN set -eu; \
+    case $(uname -m) in \
+    x86_64) hwdec="mesa-va-drivers-freeworld intel-media-driver" ;; \
+    *) hwdec= ;; \
+    esac; \
+    dnf -y install --setopt=install_weak_deps=False --allowerasing \
+        gamescope cage wlr-randr grim xorg-x11-server-Xwayland mesa-dri-drivers mesa-vulkan-drivers vulkan-loader \
+        libva $hwdec \
+        libxkbcommon libxkbcommon-x11 libX11 libXcursor libXi libXrandr libxcb libwayland-client libwayland-cursor \
+        SDL3 sdl2-compat mpv-libs ffmpeg-libs \
+        libXext libXfixes libXrender libXcomposite libXinerama libXxf86vm mesa-libGL mesa-libEGL \
+        alsa-lib pulseaudio-libs fontconfig freetype gnutls libusb1 dbus-libs \
+        udisks2 exfatprogs dosfstools fuse3 cloud-utils-growpart e2fsprogs btrfs-progs \
+        pipewire pipewire-utils pipewire-alsa pipewire-pulseaudio wireplumber alsa-ucm alsa-sof-firmware rtkit \
+        steam-devices bluez kernel-modules-extra upower NetworkManager-wifi \
+        openssh-server \
+        default-fonts-core-sans google-noto-sans-cjk-fonts; \
+    if rpm -q libavcodec-free >/dev/null; then echo "still on Fedora's ffmpeg-free" >&2; exit 1; fi; \
+    dnf clean all \
+    && rm -rf /var/log/dnf5.log /var/cache/libdnf5 /var/lib/dnf /var/cache/ldconfig /run/dnf
+COPY --from=build /out/ /
+COPY packaging/image/files/ /
+# The blank cursor theme (session: no mouse pointer): every cursor name any installed theme has,
+# plus the usual ones, points at the one blank cursor.
+RUN set -eu; cd /usr/share/icons/zircon-blank/cursors; \
+    for n in $(ls /usr/share/icons/*/cursors/ 2>/dev/null | grep -v -e : -e '^$' | sort -u) \
+             default arrow top_left_arrow X_cursor watch wait progress pointer hand2 hand1 text xterm \
+             crosshair grab grabbing move not-allowed; do \
+        [ -e "$n" ] || ln -s left_ptr "$n"; \
+    done
+# No boot splash: should the base image ever bring plymouth, it goes.
+RUN if rpm -q plymouth >/dev/null 2>&1; then dnf -y remove 'plymouth*' && dnf clean all; fi
+
+# --- The installer stick's root (build with --target installer; vm-build.sh installer) ---------
+# The same console without Wine (the payload on the stick carries the full image),
+# started live from a squashfs: dracut's dmsquash-live. Its session shows the install screens.
+FROM system-base AS installer
+RUN dnf -y install --setopt=install_weak_deps=False dracut-live \
+    && dnf clean all && rm -rf /var/log/dnf5.log /var/cache/libdnf5 /var/lib/dnf /var/cache/ldconfig /run/dnf
+COPY packaging/image/files-installer/ /
+RUN set -eu; \
+    touch /usr/lib/zircon/installer; \
+    kver=$(ls /usr/lib/modules); \
+    dracut --no-hostonly --reproducible --zstd -f --add dmsquash-live --omit "ostree plymouth" \
+        --add-drivers "squashfs overlay loop ext4 usb_storage uas xhci_pci nvme ahci virtio_blk virtio_pci" \
+        "/usr/lib/modules/$kver/initramfs.img" "$kver"; \
+    systemctl mask zircon-grow-root.service zircon-boot-check.service \
+        bootc-fetch-apply-updates.timer rpm-ostreed-automatic.timer NetworkManager-wait-online.service; \
+    systemctl disable sshd.service; \
+    systemctl set-default graphical.target; \
+    systemctl enable zircon-input.service zircon-session.service zircon-save-boot-log.timer
+
+# --- The appliance -------------------------------------------------------------------------
+FROM system-base
+COPY --from=wine / /
+COPY packaging/wine/make-prefix.sh /tmp/make-prefix.sh
+# The template Windows prefix each game's own prefix is copied from when it is installed, and a
+# check that this image has every library Wine was built against.
+RUN set -eu; w=/usr/lib/zircon/wine; \
+    if [ -x $w/bin/wine ]; then \
+        missing=$(for f in $w/bin/wine $w/bin/wineserver $w/lib/wine/x86_64-unix/*.so; do \
+                LD_LIBRARY_PATH=$w/lib/wine/x86_64-unix ldd "$f"; done | awk '/not found/{print $1}' | sort -u); \
+        [ -z "$missing" ] || { echo "Wine needs: $missing" >&2; exit 1; }; \
+        HOME=/tmp/wine-home XDG_RUNTIME_DIR=/tmp /tmp/make-prefix.sh $w /usr/lib/zircon/wine-prefix; \
+        cp $w/versions.toml /usr/lib/zircon/wine-prefix/versions.toml; \
+    fi; \
+    rm -rf /tmp/make-prefix.sh /tmp/wine-home /tmp/.wine-* /root/.cache /root/.local
+# A new initramfs without a boot splash in it. dracut keeps the base image's ostree setup.
+RUN set -eu; \
+    kver=$(ls /usr/lib/modules); \
+    dracut --no-hostonly --reproducible --zstd -f --omit plymouth "/usr/lib/modules/$kver/initramfs.img" "$kver"
+# Keys allowed to sign system updates for this image (none: it never takes one from a drive).
+COPY packaging/image/system-keys/ /usr/lib/zircon/system-keys/
+# This build's version (build.sh passes the build time); system updates only ever go forward.
+# Declared here, not at the top of the stage: a new value would rebuild every step after it.
+ARG VERSION=0.0.1
+RUN rm -f /usr/lib/zircon/system-keys/README.md \
+    && printf 'id = "zircon"\nversion = "%s"\n' "$VERSION" > /usr/lib/zircon/system.toml
+# Offline-first: nothing updates itself over the network (system updates come from /updates/
+# on a drive, or from the update address a person set in Settings). Masking a unit that doesn't
+# exist in this base is harmless. sshd is installed for remote debugging
+# and stays disabled until the debug helper switches it on: nothing listens on a console that
+# never asked for it.
+# No GPT auto-mounts: a bootc install has no fstab, so systemd-gpt-auto-generator would put an
+# automount of the EFI partition over /boot, and ostree-finalize-staged then can't remount /boot
+# to write the new boot entry: every system update would be dropped at shutdown.
+RUN mkdir -p /etc/systemd/system-generators \
+    && ln -s /dev/null /etc/systemd/system-generators/systemd-gpt-auto-generator \
+    && systemctl mask \
+        bootc-fetch-apply-updates.timer rpm-ostreed-automatic.timer \
+        NetworkManager-wait-online.service \
+    && systemctl disable sshd.service \
+    && systemctl set-default graphical.target \
+    && systemctl enable zircon-input.service zircon-session.service zircon-grow-root.service zircon-boot-check.service \
+        zircon-dev.service \
+    && bootc container lint
+LABEL org.opencontainers.image.title="Zircon System" \
+      org.opencontainers.image.version="${VERSION}" \
+      zircon.system.id="zircon" \
+      org.opencontainers.image.description="Boots straight into the Zircon console shell"

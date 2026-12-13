@@ -1,0 +1,22 @@
+[package]
+name = "zircon-player-kit"
+description = "What every Zircon video core shares: the protocol lifecycle, mpv drawn under a Slint window, the gamepad map, test scripts"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+opendisc-protocol.workspace = true
+gilrs = "0.11"
+libmpv2 = "7"
+libc.workspace = true
+png = "0.18.1"
+toml.workspace = true
+slint = { version = "1.18", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-femtovg",
+    "image-default-formats",
+    "unstable-fontique-011",
+] }

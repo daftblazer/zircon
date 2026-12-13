@@ -1,0 +1,31 @@
+# The input service: owns every physical gamepad and gives games virtual Xbox 360 pads, so games
+# never see the real ones (docs/zircon.md, "Controllers"). Its own process, so a shell restart
+# doesn't take the pads away from a running game. Runs as the console user without a login
+# session (it starts before the console does), so device access comes from udev rules
+# (71-zircon-input.rules), not from the seat.
+[Unit]
+Description=Zircon input service (virtual gamepads)
+After=systemd-udevd.service systemd-modules-load.service
+Before=zircon-session.service
+# Always come back: without it games have no pads.
+StartLimitIntervalSec=0
+
+[Service]
+User=zircon
+ExecStart=/usr/bin/zircon-input
+# The control socket (/run/zircon-input/input.sock) and the layouts file (/var/lib/zircon-input).
+RuntimeDirectory=zircon-input
+RuntimeDirectoryMode=0755
+StateDirectory=zircon-input
+Restart=always
+RestartSec=1
+# Pads are read in 1 ms steps; a game's input is as late as this is.
+Nice=-5
+# Nothing here needs to see the console user's files.
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

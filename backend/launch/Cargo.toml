@@ -1,0 +1,22 @@
+[package]
+name = "zircon-launch"
+description = "Running a game: choosing a launch entry, Windows games in Zircon's Wine, the console protocol and plain-game control"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+opendisc-protocol.workspace = true
+zircon-media.workspace = true
+zircon-input.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+libc.workspace = true
+serde.workspace = true
+toml.workspace = true
+sha1.workspace = true
+x11rb = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+tempfile.workspace = true

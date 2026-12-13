@@ -1,0 +1,117 @@
+#!/bin/bash
+# Runs the shell fullscreen in the compositor that suits the hardware:
+# gamescope where the GPU drives the screen itself (PCs, Qualcomm handhelds), cage, a kiosk
+# compositor, where the display is a separate device (Rockchip and most Mali boards), which
+# gamescope can't drive. Started by zircon-session.service; when the shell exits or crashes, the
+# compositor ends and systemd restarts both.
+set -eu
+# Until the first-boot screen sets a language: UTF-8, not "C".
+export LANG=${LANG:-C.UTF-8}
+# No mouse cursor anywhere: a console is driven by a gamepad. The compositors, Xwayland, the shell
+# and the games load their cursors from this theme, in which every cursor is blank.
+export XCURSOR_THEME=zircon-blank XCURSOR_SIZE=24
+
+# Frame-time check (over remote debugging, as the console user): `touch ~/ui-frames`, restart the
+# console (Start menu > Restart), and the UI appends one line per frame to
+# ~/ui-frames.log (`scripts/frame-stats.py` reads it). Remove the file to stop.
+[ -e "$HOME/ui-frames" ] && export ZIRCON_UI_FRAMES="$HOME/ui-frames.log"
+
+# Does the GPU drive a display itself? Some connector must belong to the same device as a render node.
+gpu_has_outputs() {
+    local r dev c
+    for r in /sys/class/drm/renderD*; do
+        dev=$(readlink -f "$r/device")
+        for c in /sys/class/drm/card*-*; do
+            [ -e "$c/status" ] || continue
+            [ "$(readlink -f "${c%%-*}/device" 2>/dev/null)" = "$dev" ] && return 0
+        done
+    done
+    return 1
+}
+
+# The player's display choice (Settings > Display), a file the console writes: width=, height=,
+# refresh= (all three or none) and vrr=1. For gamescope's DRM backend -W/-H/-r pick the output mode
+# (the connector mode with that size and refresh rate; its own choice if there is none) and
+# --adaptive-sync turns variable refresh rate on. No file, no options: gamescope picks as it always did.
+display_conf="${XDG_DATA_HOME:-$HOME/.local/share}/zircon/display.conf"
+display=()
+display_args() {
+    display=()
+    [ -f "$display_conf" ] || return 0
+    local key value width='' height='' refresh='' vrr=''
+    while IFS='=' read -r key value; do
+        [[ $value =~ ^[0-9]+$ ]] || continue
+        case $key in
+            width) width=$value ;;
+            height) height=$value ;;
+            refresh) refresh=$value ;;
+            vrr) vrr=$value ;;
+        esac
+    done <"$display_conf"
+    if [ "${width:-0}" -gt 0 ] && [ "${height:-0}" -gt 0 ] && [ "${refresh:-0}" -gt 0 ]; then
+        display+=(-W "$width" -H "$height" -r "$refresh")
+    fi
+    if [ "$vrr" = 1 ]; then
+        display+=(--adaptive-sync)
+    fi
+    return 0
+}
+
+if [ "${ZIRCON_IN_CAGE:-}" != 1 ]; then
+    # Early in boot only the firmware framebuffer (simpledrm: a screen, no render node) may exist;
+    # the GPU's own driver replaces it a moment later. Wait for a render node before choosing.
+    for _ in $(seq 30); do
+        compgen -G '/sys/class/drm/renderD*' >/dev/null && break
+        sleep 0.5
+    done
+    if gpu_has_outputs && [ ! -e "${XDG_RUNTIME_DIR:-/tmp}/zircon-no-gamescope" ]; then
+        echo "session: gamescope"
+        # The UI is an X11 client of gamescope (Xwayland), as in Game Mode (it switches itself to X11
+        # there: gamescope's overlay mark is an X property).
+        start=$SECONDS
+        display_args
+        # -e (Steam integration, as on SteamOS): gamescope only acts on the quick dock's frame rate
+        # limit, scaling filter and sharpness (X11 properties of its Xwayland root) in that mode.
+        # But -e also switches focus to SteamControlled, which shows only windows Steam picks: with
+        # no Steam the screen stays black. Gamescope's own default strategy (SingleApplication,
+        # set through its convar's environment variable) focuses the shell, then the running game.
+        gamescope_backend_virtual_connector_strategy=SingleApplication \
+        gamescope --backend drm -f -e "${display[@]}" \
+            --cursor /usr/share/icons/zircon-blank/blank.png \
+            -- /usr/bin/zircon-ui --appliance "$@" && exit 0
+        rc=$?
+        # gamescope that dies at once can't drive this GPU (no Vulkan device: llvmpipe only, as in
+        # a VM's virtio-vga, or a GPU too old). Use cage until the next boot rather than a black
+        # screen; a later crash is just restarted by systemd.
+        [ $((SECONDS - start)) -lt 10 ] || exit $rc
+        # With the player's display choice in force, that choice may be what gamescope can't start
+        # with (a mode the screen doesn't take): drop it and start again. The console notices at
+        # its start-up that the trial is gone and restores the previous setting.
+        if [ "${#display[@]}" -gt 0 ]; then
+            echo "session: gamescope failed at start (exit $rc) with the chosen display mode, trying without"
+            rm -f "$display_conf"
+            exec "$0" "$@"
+        fi
+        echo "session: gamescope failed at start (exit $rc), using cage until reboot"
+        touch "${XDG_RUNTIME_DIR:-/tmp}/zircon-no-gamescope"
+    else
+        echo "session: cage (no gamescope on this GPU)"
+    fi
+    ZIRCON_IN_CAGE=1 exec cage -s -- "$0" "$@"
+fi
+
+# Inside cage. The UI is a Wayland client; games may be Wayland or X11 (cage starts Xwayland).
+# cage takes the screen's preferred mode, which on many TVs is 4K at 24 Hz. Pick the
+# biggest mode at 60 Hz (59-61), up to 1080p (the console's UI and most games are made for it;
+# Arm boards' GPUs can't do more at game speed), before the shell starts.
+out=$(wlr-randr 2>/dev/null || true)
+name=$(awk 'NR==1 {print $1}' <<<"$out")
+best=$(awk '/ px, / { split($1, r, "x"); hz = $3 + 0
+                     if (hz >= 59 && hz <= 61 && r[2] <= 1080) print r[1] * r[2], hz, $1 }' <<<"$out" |
+       sort -k1,1n -k2,2n | tail -n1)
+if [ -n "$name" ] && [ -n "$best" ]; then
+    read -r _ hz wh <<<"$best"
+    wlr-randr --output "$name" --mode "$wh@${hz}Hz" || true
+fi
+echo "session: screen $(wlr-randr 2>/dev/null | awk '/current/ {print $1, $3, $4; exit}')"
+exec /usr/bin/zircon-ui --appliance "$@"

@@ -1,0 +1,10 @@
+# Switches remote debugging on or off (%i: enable or disable): the root helper reads the key the
+# console left in /run/zircon, checks it again and sets up SSH. The console's user may start
+# it (polkit) and waits for it.
+[Unit]
+Description=Zircon remote debugging: %i
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/zircon debug %i

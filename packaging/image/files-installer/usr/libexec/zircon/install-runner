@@ -1,0 +1,22 @@
+#!/bin/bash
+# Run by `zircon install-system` as root: installs the Zircon image in the OCI folder $2 to
+# the drive $1 with `bootc install to-disk`: GPT, EFI system partition, boot and a btrfs root that
+# fills the drive (zircon-grow-root then has nothing to grow). The installer root is the same
+# bootc and bootupd as the image's, so it plays the part of the container bootc wants to run in.
+set -eu
+device=${1:?usage: install-runner <device> <oci folder>}
+payload=${2:?usage: install-runner <device> <oci folder>}
+
+# bootc only runs "inside a container": say so the way podman does.
+mkdir -p /run
+[ -e /run/.containerenv ] || printf 'engine="podman-zircon-installer"\n' >/run/.containerenv
+export container=podman
+
+# What `bootc status` and later updates call this image: the name the image is built under.
+target=localhost/zircon:$(uname -m)
+
+exec bootc install to-disk --wipe --filesystem btrfs \
+    --source-imgref "oci:$payload:zircon" \
+    --target-imgref "$target" \
+    --skip-fetch-check \
+    "$device"

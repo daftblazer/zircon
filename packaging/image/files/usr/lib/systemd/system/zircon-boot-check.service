@@ -1,0 +1,12 @@
+# After a system update: keeps the new system once the console's insert screen is up, or rolls
+# back to the previous one and restarts (zircon system boot-check). Does nothing otherwise.
+[Unit]
+Description=Check that an Zircon system update reached the insert screen
+After=local-fs.target systemd-tmpfiles-setup.service
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/zircon system boot-check
+
+[Install]
+WantedBy=multi-user.target

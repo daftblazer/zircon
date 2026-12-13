@@ -1,0 +1,30 @@
+#!/bin/bash
+# Grows the partition holding /sysroot to the end of its drive, then its filesystem.
+set -eu
+stamp=/var/lib/zircon/root-grown
+# A btrfs subvolume reports its source as /dev/sda4[/root]: keep the device only.
+part=$(findmnt -no SOURCE /sysroot)
+part=${part%%[*}
+disk=/dev/$(lsblk -no PKNAME "$part")
+num=$(cat "/sys/class/block/$(basename "$part")/partition")
+fstype=$(findmnt -no FSTYPE /sysroot)
+
+# growpart exits 1 with NOCHANGE when there's nothing to grow (already full size).
+if out=$(growpart "$disk" "$num" 2>&1); then
+    echo "$out"
+elif ! grep -q NOCHANGE <<<"$out"; then
+    echo "$out" >&2
+    exit 1
+fi
+
+mount -o remount,rw /sysroot
+case $fstype in
+ext4) resize2fs "$part" ;;
+xfs) xfs_growfs /sysroot ;;
+btrfs) btrfs filesystem resize max /sysroot ;;
+*) echo "grow-root: don't know how to grow $fstype" >&2; exit 1 ;;
+esac
+
+mkdir -p "$(dirname "$stamp")"
+touch "$stamp"
+echo "grew $part on $disk to fill the drive"

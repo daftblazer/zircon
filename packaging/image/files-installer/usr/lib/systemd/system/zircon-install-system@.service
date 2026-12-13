@@ -1,0 +1,12 @@
+# Installs Zircon to the drive %f (the installer stick only): the root helper checks the drive
+# again, then has bootc install the image on the stick to it. The console's user may start it
+# (polkit) and waits for it.
+[Unit]
+Description=Install Zircon to %f
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/zircon install-system %f
+# Copying takes as long as the drive needs.
+TimeoutStartSec=infinity

@@ -1,0 +1,37 @@
+// The console user plays from drives and turns the console off without ever being asked for a
+// password (there's no keyboard), asks for a system update from a drive and switches remote debugging. Nothing else: no
+// package or account changes.
+polkit.addRule(function (action, subject) {
+    if (subject.user !== "zircon") return polkit.Result.NOT_HANDLED;
+    var allowed = [
+        "org.freedesktop.udisks2.filesystem-mount",
+        "org.freedesktop.udisks2.filesystem-mount-other-seat",
+        "org.freedesktop.udisks2.filesystem-unmount-others",
+        "org.freedesktop.udisks2.eject-media",
+        "org.freedesktop.udisks2.eject-media-other-seat",
+        "org.freedesktop.udisks2.power-off-drive",
+        "org.freedesktop.udisks2.power-off-drive-other-seat",
+        "org.freedesktop.login1.power-off",
+        "org.freedesktop.login1.power-off-multiple-sessions",
+        "org.freedesktop.login1.reboot",
+        "org.freedesktop.login1.reboot-multiple-sessions",
+        "org.freedesktop.login1.suspend",
+        "org.freedesktop.login1.suspend-multiple-sessions",
+        "org.freedesktop.login1.inhibit-delay-sleep",
+        "org.freedesktop.login1.inhibit-delay-shutdown",
+    ];
+    if (allowed.indexOf(action.id) >= 0) return polkit.Result.YES;
+    // Asking the root helper to stage a system update from a drive; it checks the update itself.
+    if (action.id === "org.freedesktop.systemd1.manage-units"
+        && action.lookup("verb") === "start"
+        && /^zircon-system-update@.+\.service$/.test(action.lookup("unit") || "")) {
+        return polkit.Result.YES;
+    }
+    // Switching remote debugging on or off (the root helper checks the key it is given).
+    if (action.id === "org.freedesktop.systemd1.manage-units"
+        && action.lookup("verb") === "start"
+        && /^zircon-debug@(enable|disable)\.service$/.test(action.lookup("unit") || "")) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

@@ -1,0 +1,31 @@
+# The console: gamescope or cage (session script) with the shell in it, on tty1 as the zircon user, restarted on crash.
+# A system service with its own PAM login session (like a kiosk), so logind gives it seat0
+# (DRM, input, uaccess on drives and pads) and starts its user manager (PipeWire).
+[Unit]
+Description=Zircon console
+After=zircon-input.service systemd-user-sessions.service systemd-logind.service udisks2.service
+Wants=udisks2.service zircon-input.service
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+# Always come back: a crash loop must never leave a black screen.
+StartLimitIntervalSec=0
+
+[Service]
+User=zircon
+PAMName=login
+WorkingDirectory=~
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+ExecStart=/usr/libexec/zircon/session
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target graphical.target

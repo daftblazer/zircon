@@ -1,0 +1,18 @@
+[package]
+name = "zircon-repo"
+description = "Makes and checks signed Zircon update packages (.hpkg files for a drive's updates/ folder): keygen, pack, check"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+zircon-launch.workspace = true
+zircon-updates.workspace = true
+zircon-media.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+toml.workspace = true
+clap = { version = "4", features = ["derive"] }
+minisign = "0.10"
+tar = "0.4"
+tempfile.workspace = true

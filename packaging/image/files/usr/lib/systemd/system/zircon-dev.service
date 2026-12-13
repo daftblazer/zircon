@@ -1,0 +1,15 @@
+# Development programs pushed while remote debugging is on (`zircon debug push`): put back in use
+# at every start, before anything of Zircon's runs. Does nothing on a console without them.
+[Unit]
+Description=Zircon development programs
+ConditionPathIsDirectory=/var/lib/zircon/dev/bin
+After=local-fs.target
+Before=zircon-session.service zircon-input.service zircon-boot-check.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/zircon debug apply
+
+[Install]
+WantedBy=multi-user.target

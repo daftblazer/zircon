@@ -1,0 +1,17 @@
+# First boot from a freshly written stick or SD card: grow the root partition (and with it /var,
+# where installed games, saves and settings live) to fill the drive. Runs once; the stamp is in /var.
+[Unit]
+Description=Grow the Zircon root partition to fill its drive
+DefaultDependencies=no
+After=local-fs.target
+Before=zircon-session.service
+ConditionPathExists=!/var/lib/zircon/root-grown
+
+[Service]
+Type=oneshot
+# /sysroot is mounted read-only; the script remounts it read-write only in its own namespace.
+PrivateMounts=yes
+ExecStart=/usr/libexec/zircon/grow-root
+
+[Install]
+WantedBy=multi-user.target

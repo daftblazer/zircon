@@ -1,0 +1,17 @@
+[package]
+name = "zircon-install"
+description = "Zircon installs: games copied from a disc to the console's storage, and the writable layer of a Windows game"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+fuser = { version = "0.19", default-features = false }
+blake3 = "1"
+serde.workspace = true
+toml.workspace = true
+libc.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

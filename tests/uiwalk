@@ -1,0 +1,79 @@
+#!/bin/sh
+# Presses every key on every screen of the iced UI (headless, software renderer, sandboxed), once
+# per look, and reports dead keys and screens that can't be replayed (ui/src/walk.rs).
+# Usage: tests/uiwalk OUTDIR   (last line: "walk problems: N", the sum over both looks)
+# OUTDIR/<look>/walk-sheet.png is the contact sheet of a look, OUTDIR/<look>/<scenario>/ the rest
+# (walk.txt, walk-sheet.png and states/ per scenario, logs/<scenario>.txt the run's log).
+# A look is "appearance:accent" (WALK_LOOKS, default dark:white light:white dark:red light:blue; the
+# walker's own look wins over the console's accent list, which has no white yet). Every scenario of
+# every look is a process of its own, WALK_JOBS (default 8) at a time.
+set -eu
+
+# ZIRCON_WALK_STRIP=1 tests/uiwalk OUT is tests/uimotion OUT.
+[ -z "${ZIRCON_WALK_STRIP:-}" ] || exec "$(dirname -- "$0")/uimotion" "$@"
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+OUT="${1:?usage: tests/uiwalk OUTDIR}"
+MIN_SCREENS=${MIN_SCREENS:-20}   # fewer screens reached than this in a run is a failure
+WALK_LOOKS=${WALK_LOOKS:-"dark:white light:white dark:red light:blue"}
+WALK_JOBS=${WALK_JOBS:-8}
+mkdir -p "$OUT"
+cd "$ROOT"
+
+# A build folder of its own: the walk build has extra dependencies. -j4: more ran out of memory.
+export CARGO_TARGET_DIR="${WALK_TARGET_DIR:-$ROOT/target/uiwalk}"
+systemd-run --user --scope -q -p MemoryMax=6G \
+    cargo build -j4 -q -p zircon-ui --features walk
+BIN="$CARGO_TARGET_DIR/debug/zircon-ui"
+SCENARIOS="${ZIRCON_WALK_ONLY:-$("$BIN" --walk-names | tr '\n' ' ')}"
+SCENARIOS="$(echo "$SCENARIOS" | tr ',' ' ')"
+
+jobs="$OUT/.jobs"
+: > "$jobs"
+for look in $WALK_LOOKS; do
+    run="${look%%:*}-${look##*:}"
+    rm -rf "${OUT:?}/$run"
+    mkdir -p "$OUT/$run/logs"
+    for sc in $SCENARIOS; do
+        echo "$look $run $sc" >> "$jobs"
+    done
+done
+
+# One scenario of one look: its own sandbox (the walker makes it), a log, an exit code.
+export BIN OUT WALK_SECS="${WALK_SECS:-5400}"
+xargs -P "$WALK_JOBS" -L 1 sh -c '
+    look="$0"; run="$1"; sc="$2"
+    rc=0
+    ZIRCON_WALK_LOOK="$look" ZIRCON_WALK_ONLY="$sc" timeout "$WALK_SECS" \
+        "$BIN" --walk "$OUT/$run" > "$OUT/$run/logs/$sc.txt" 2>&1 || rc=$?
+    echo "$rc" > "$OUT/$run/logs/$sc.exit"
+' < "$jobs"
+rm -f "$jobs"
+
+total=0
+for look in $WALK_LOOKS; do
+    run="${look%%:*}-${look##*:}"
+    # The look's overview sheet, from the pictures the runs left.
+    ZIRCON_WALK_LOOK="$look" ZIRCON_WALK_ONLY=- "$BIN" --walk "$OUT/$run" > "$OUT/$run/logs/overview.txt" 2>&1 || true
+    n=0
+    screens=0
+    for sc in $SCENARIOS; do
+        log="$OUT/$run/logs/$sc.txt"
+        # The walker's own lines (verdicts and totals); the console's log lines start with "[".
+        grep -E '^(WARN|DEAD|LOST|FAIL)' "$log" | sed "s/^/$run: /" || true
+        p="$(sed -n 's/^walk problems: //p' "$log" | tail -n 1)"
+        if [ -z "$p" ]; then
+            echo "FAIL $run: $sc did not finish (exit $(cat "$OUT/$run/logs/$sc.exit" 2>/dev/null || echo ?))"
+            p=1
+        fi
+        n=$((n + p))
+        s="$(sed -n 's/^walk: .* in \([0-9]*\) screens.*/\1/p' "$log" | head -n 1)"
+        screens=$((screens + ${s:-0}))
+    done
+    if [ "$screens" -lt "$MIN_SCREENS" ]; then
+        echo "FAIL $run: reached only $screens screens"
+        n=$((n + 1))
+    fi
+    echo "run $run: $screens screens reached, $n problems (sheet: $OUT/$run/walk-sheet.png)"
+    total=$((total + n))
+done
+echo "walk problems: $total"

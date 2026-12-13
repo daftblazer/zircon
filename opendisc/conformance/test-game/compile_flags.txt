@@ -1,0 +1,3 @@
+-std=c11
+-Isdk/include
+-I../../sdk/include

@@ -1,0 +1,25 @@
+#!/bin/sh
+# The bootloader's try counter for a new system (see /usr/lib/zircon/grub-custom.cfg).
+#   boot-env try <n>   the next boots start the new system <n> times, then the previous one
+#   boot-env done      stop counting (the new system proved itself, or it was undone)
+# /boot is mounted read-only; it's made writable only in a mount namespace of our own.
+set -eu
+dir=/boot/grub2
+env=$dir/grubenv
+cfg=/usr/lib/zircon/grub-custom.cfg
+
+writable() {
+    unshare --mount --propagation private sh -euc "mount -o remount,rw /boot; $1"
+}
+
+case ${1:-} in
+try)
+    n=${2:?usage: boot-env try <n>}
+    writable "cmp -s '$cfg' '$dir/custom.cfg' || cp '$cfg' '$dir/custom.cfg'; grub2-editenv '$env' set zircon_tries='$n'"
+    ;;
+done)
+    grub2-editenv "$env" list | grep -q '^zircon_tries=' || exit 0
+    writable "grub2-editenv '$env' unset zircon_tries"
+    ;;
+*) echo "usage: boot-env try <n> | done" >&2; exit 2 ;;
+esac

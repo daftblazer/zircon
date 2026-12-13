@@ -1,0 +1,11 @@
+// The installer stick only: the console user may start the install helper for a drive. The helper
+// (zircon install-system) checks the drive itself; the installed system has no such rule.
+polkit.addRule(function (action, subject) {
+    if (subject.user !== "zircon") return polkit.Result.NOT_HANDLED;
+    if (action.id === "org.freedesktop.systemd1.manage-units"
+        && action.lookup("verb") === "start"
+        && /^zircon-install-system@dev-[^\/]+\.service$/.test(action.lookup("unit") || "")) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

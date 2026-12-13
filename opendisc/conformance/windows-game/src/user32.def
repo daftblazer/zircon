@@ -1,0 +1,8 @@
+LIBRARY user32.dll
+EXPORTS
+RegisterClassA
+CreateWindowExA
+PeekMessageA
+TranslateMessage
+DispatchMessageA
+DefWindowProcA

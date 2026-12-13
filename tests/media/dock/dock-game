@@ -1,0 +1,15 @@
+#!/bin/sh
+# A plain game for tests/dock-test.sh: vkcube, and a log of how fast it presents frames.
+# Each round runs vkcube for 30 frames and then for 150 and logs the three times "<end> <mid> <start>";
+# the rate is 120 / ((end - mid) - (mid - start)), so vkcube's start-up cost cancels out. The
+# rounds go on until the game is quit. $DOCK_GAME_LOG says where the log goes.
+log=${DOCK_GAME_LOG:-/dev/null}
+trap 'exit 0' INT TERM
+while :; do
+    start=$(date +%s.%N)
+    vkcube --wsi xcb --c 30 >/dev/null 2>&1
+    mid=$(date +%s.%N)
+    vkcube --wsi xcb --c 150 >/dev/null 2>&1
+    end=$(date +%s.%N)
+    echo "$end $mid $start" >>"$log"
+done

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Motion strips of the iced UI (ui/src/walk/strip.rs): for a few fixed transitions (focus moving
+# in Settings, a Settings page, the Display screen, a dialog, the in-game side panel and its
+# Display page, the performance levels) eight evenly spaced in-between frames are pictured into
+# one PNG each, OUTDIR/strips/<name>.png. The clock is driven by hand, nothing sleeps.
+# Usage: tests/uimotion OUTDIR   (WALK_LOOK, default dark:white)
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+OUT="${1:?usage: tests/uimotion OUTDIR}"
+cd "$ROOT"
+export CARGO_TARGET_DIR="${WALK_TARGET_DIR:-$ROOT/target/uiwalk}"
+systemd-run --user --scope -q -p MemoryMax=6G \
+    cargo build -j4 -q -p zircon-ui --features walk
+mkdir -p "$OUT"
+ZIRCON_WALK_STRIP=1 ZIRCON_WALK_LOOK="${WALK_LOOK:-dark:white}" \
+    timeout "${WALK_SECS:-1800}" "$CARGO_TARGET_DIR/debug/zircon-ui" --walk "$OUT"

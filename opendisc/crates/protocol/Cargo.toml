@@ -1,0 +1,11 @@
+[package]
+name = "opendisc-protocol"
+description = "Console protocol messages and the game config file, shared by players and the game SDK"
+edition.workspace = true
+version.workspace = true
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true

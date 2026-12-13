@@ -1,0 +1,28 @@
+# An appliance has no one at a shell: a boot that fails restarts instead of stopping, so each
+# failure counts as one of a new system's tries (/usr/lib/zircon/grub-custom.cfg).
+#   panic=10               a kernel panic restarts after 10 s
+#   rd.shell=0             no emergency shell in the initramfs ...
+#   rd.emergency=reboot    ... it restarts instead
+#   systemd.crash_reboot   systemd crashing (or finding no init to start) restarts
+# And nothing but the console on the screen:
+# (no boot splash either: the firmware's picture stays until the GPU's driver takes the screen,
+# then it is black until the console's own boot animation)
+#   quiet loglevel=0       the kernel prints nothing on the screen, not even errors (the journal
+#                          keeps them); with nothing printed, the kernel's text console leaves the
+#                          firmware's picture alone
+#   systemd.show_status=false rd.systemd.show_status=false
+#                          systemd never writes its status lines on the screen, not even for a
+#                          slow start job (a USB system drive that is slow to appear); the journal
+#                          keeps them
+#   usb-storage.quirks=0bda:9210:u
+#                          Realtek RTL9210 NVMe enclosures without UAS: on a real PC's USB 3 link
+#                          the system drive vanished once Linux took over (the firmware had booted
+#                          from it; with a USB 2 cable, no UAS, it worked)
+#   vt.global_cursor_default=0  no blinking text cursor, ever
+#   amdgpu.dcfeaturemask=0x402
+#                          HDMI 2.1 (FRL) on AMD: 4K 120 Hz on HDMI 2.1 TVs. Linux 7.2-7.3 have it
+#                          off by default (DC_FRL_MASK 0x400); 7.4 turns it on, with the same
+#                          0x402 as its default (0x2 = multi-monitor memory clock switching).
+#   audit=0                no kernel audit records (no auditd runs to take them, so the kernel
+#                          printed every login of the session onto the screen)
+kargs = ["panic=10", "rd.shell=0", "rd.emergency=reboot", "systemd.crash_reboot=1", "quiet", "loglevel=0", "systemd.show_status=false", "rd.systemd.show_status=false", "vt.global_cursor_default=0", "usb-storage.quirks=0bda:9210:u", "audit=0", "amdgpu.dcfeaturemask=0x402"]

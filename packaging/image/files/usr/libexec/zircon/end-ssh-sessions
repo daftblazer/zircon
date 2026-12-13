@@ -1,0 +1,4 @@
+#!/bin/sh
+# Ends the SSH sessions of user id $1 (debug mode was switched off). Never the console's own
+# graphical session: only what sshd started.
+exec pkill -u "$1" -x sshd-session

@@ -1,0 +1,5 @@
+name = "Update test"
+author = "Zircon project"
+version = "0.3.0"
+description = "A theme package for the update tests."
+accent = "#ff4d57"

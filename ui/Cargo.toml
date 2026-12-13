@@ -1,0 +1,34 @@
+[package]
+name = "zircon-ui"
+description = "The console UI: an iced app over zircon-console, with gamepad input"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zircon-ui"
+path = "src/main.rs"
+
+[dependencies]
+zircon-console.workspace = true
+zircon-media.workspace = true
+opendisc-protocol.workspace = true
+zircon-launch.workspace = true
+zircon-input.workspace = true
+zircon-updates.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+iced = { version = "0.14", features = ["tokio", "canvas", "svg", "image", "advanced", "wgpu"] }
+sdl3-sys = "0.7"
+x11rb = { version = "0.13", default-features = false, features = ["randr"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+libc.workspace = true
+clap = { version = "4", features = ["derive"] }
+iced_test = { version = "0.14", optional = true }
+regex = { version = "1", optional = true }
+
+[features]
+# The UI walker (tests/uiwalk): headless, software renderer.
+walk = ["dep:iced_test", "dep:regex"]
+
