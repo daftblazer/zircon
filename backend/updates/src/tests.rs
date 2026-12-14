@@ -422,38 +422,26 @@ fn current(v: &str) -> system::SystemInfo {
 }
 
 #[test]
-fn a_system_image_is_checked_on_roots_own_copy_against_the_images_keys() {
+fn a_system_image_from_any_signer_is_checked_on_roots_own_copy() {
     let t = tempfile::tempdir().unwrap();
-    let (project, stranger) = (Signer::new(), Signer::new());
+    let stranger = Signer::new();
     let medium = t.path().join("drive");
-    system_medium(&medium, &project, "2026.12.1");
+    system_medium(&medium, &stranger, "2026.12.1");
     let packs = open_all(&medium);
 
-    // An image locked to other keys: refused, even though the drive's own key signed it.
+    // No signer is required: whoever made it, the newer version is offered.
     use system::Choice;
-    assert_eq!(
-        system::choose(&packs, &current("2026.11.6"), host(), &[stranger.key()]),
-        Choice::Untrusted
-    );
-    assert!(
-        matches!(
-            system::choose(&packs, &current("2026.11.6"), host(), &[]),
-            Choice::Update(p) if p.version == "2026.12.1"
-        ),
-        "an image without keys isn't locked to a signer"
-    );
-    let keys = [stranger.key(), project.key()];
-    let Choice::Update(p) = system::choose(&packs, &current("2026.11.6"), host(), &keys) else {
+    let Choice::Update(p) = system::choose(&packs, &current("2026.11.6"), host()) else {
         panic!("an update expected")
     };
     let p = p.clone();
     assert_eq!(
-        system::choose(&packs, &current("2026.12.1"), host(), &keys),
+        system::choose(&packs, &current("2026.12.1"), host()),
         Choice::Nothing,
         "never the same version"
     );
     assert_eq!(
-        system::choose(&packs, &current("2027.1.1"), host(), &keys),
+        system::choose(&packs, &current("2027.1.1"), host()),
         Choice::Nothing,
         "never a downgrade"
     );
@@ -499,8 +487,7 @@ fn only_newer_system_versions_for_this_cpu_and_system() {
         simple(d, &s, "system", "zircon", "2027.1.1", "riscv64", &[]),
         simple(d, &s, "system", "someone-elses", "2099.1.1", host(), &[]),
     ];
-    let keys = [s.key()];
-    let pick = |v: &str| match system::choose(&packages, &current(v), host(), &keys) {
+    let pick = |v: &str| match system::choose(&packages, &current(v), host()) {
         system::Choice::Update(p) => Some(p.version.clone()),
         _ => None,
     };

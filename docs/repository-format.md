@@ -111,7 +111,8 @@ folder (`--id` names it, default its folder name) or a system image (`.ociarchiv
 
 ## Trust
 
-A drive anyone can plug in must not be able to run code on the console. So:
+A drive anyone can plug in must not be able to run code on the console without the person at it
+saying so. For themes (system packages are decided apart: "System updates" below):
 
 - **Every package is signed** (Ed25519, minisign format). Nothing installs on a checksum alone.
 - **A key is asked about once.** The project's key is built in (once it exists; none is yet).
@@ -156,19 +157,15 @@ A drive anyone can plug in must not be able to run code on the console. So:
 
 A system package changes the whole OS, so it is decided apart from the trust store:
 
-- **Signed updates are opt-in, chosen when the image is built.** An image may carry public keys
-  in `/usr/lib/zircon/system-keys/*.pub` (minisign, root-owned, read-only like the rest of
-  `/usr`):
-  - **An image without keys** (the default) is not locked to a signer. It takes any system
-    package whose signature holds, so a damaged or altered file is still refused, and the
-    console's question shows who signed it ("From "<signer>", key <id>"): the person at the
-    console decides.
-  - **An image with keys** is locked to them: only a package one of them signed installs, and a
-    newer one signed by any other key is refused with a message.
-
-  Either way the trust store in the console's data folder doesn't count (there is no "Trust
-  updates from" question for a system package), and nothing the console's user can change (a
-  game runs as that user) can change which keys an image is locked to.
+- **No signer is required.** Any system package whose signature holds installs, whoever made it:
+  the signature only proves the file is the one its maker packed, so a damaged or altered file is
+  refused. No image is locked to a key, so a lost key strands nobody: a maker who loses one makes
+  a new one. The console's question shows who signed it ("From "<signer>", key <id>"), and the
+  person at the console decides. The trust store in the console's data folder doesn't count
+  (there is no "Trust updates from" question for a system package).
+- **The update PIN keeps strangers' drives out.** An owner who doesn't want anyone with a drive
+  to update the console sets a PIN (below); the question then asks for it before anything is
+  staged.
 - **A root helper installs it, and decides everything itself.** The console only asks it to look
   at a medium (`zircon-system-update@<medium>.service`, which polkit lets the console's user
   start and nothing else). The helper (`zircon system stage <medium>`) reads the medium's
@@ -179,10 +176,11 @@ A system package changes the whole OS, so it is decided apart from the trust sto
   header, then stages it (`bootc switch --transport oci-archive`) and deletes the copy. It writes
   what happened to `/run/zircon/system-update-status` for the console, and how far it is
   (step and fraction, while it runs) to `/run/zircon/system-update-progress`, which the update
-  screen shows (`docs/zircon.md`, "System update progress"). The worst a caller can
-  do is install a correctly signed newer image.
+  screen shows (`docs/zircon.md`, "System update progress"). The helper doesn't ask for the
+  PIN itself: the console asks before it starts the helper (see "The update PIN").
 - **Always asks, then restarts.** The console asks before installing ("Install a system update?
-  The console restarts to finish"), even with automatic updates, and restarts when it's staged.
+  The console restarts to finish"), even with automatic updates, then the update PIN when one is
+  set, and restarts when it's staged.
 - **Rolls back when the new system doesn't reach the shell.** The helper records the staged image
   in `/var/lib/zircon/system-update.toml`. On the next boot `zircon-boot-check.service` sees
   that the new image booted and waits (2 minutes) for the console to report its insert screen was
@@ -202,6 +200,34 @@ A system package changes the whole OS, so it is decided apart from the trust sto
   counter. It clears the counter whenever the new system is kept or undone. If the previous
   system is running as the default instead, the update was never put in place (the power went
   before the restart finished it): the console says to install it again, and nothing is undone.
+
+## The update PIN
+
+Off by default. Settings > System > Update PIN sets a four-digit PIN; when it is set, the two
+things a drive can do to the system itself ask for it after their question's yes:
+
+- **a system update** ("Install a system update?", then "Enter the update PIN"), before the root
+  helper is started;
+- **allowing remote debugging** ("Allow remote debugging from this key?", then the PIN), before
+  the key is handed to the helper (debug mode is root, so it would otherwise be a way around the
+  PIN).
+
+Themes don't ask for it (they can't change the system, and they have their own trust question).
+
+- **Entering it:** four digit boxes. Up and down change the digit under the cursor, left and right
+  move, A on the last box (or Enter) confirms, B cancels; a keyboard's number keys type digits.
+  Digits already passed show as dots. A wrong PIN says "Wrong PIN" and clears the boxes; after
+  three wrong tries the question ends as a "Not now" (the drive asks again when it is inserted
+  again). Cancelling is a "Not now" too.
+- **Setting it:** Settings > System > Update PIN shows Off or On. Off → enter a new PIN twice
+  (the second must match). On → Change PIN or Turn off, each after the current PIN.
+- **Kept:** in `<data>/console.toml` as `update_pin = "<salt hex>:<hash hex>"`: SHA-256 over a
+  random 16-byte salt and the four digits, never the digits themselves. No line: no PIN.
+- **Limit:** like the debug confirmation, this stops a stray drive, not a hostile game: the
+  settings file belongs to the console user, as games do. Four digits can be guessed by someone
+  with time at the console; three tries per insertion only slows that down.
+- **Forgotten:** if remote debugging is already on, delete the `update_pin` line over SSH.
+  Otherwise reinstall the system (saves on memory cards are untouched; internal memory is wiped).
 
 ## Network
 
@@ -250,7 +276,7 @@ on.
   `ecdsa-sha2-nistp256/384/521` or `ssh-rsa` of 2048 bits or more; no options such as `command=`,
   no second key, no certificates or `sk-` keys) in its root. The console shows "Allow remote
   debugging from this key?" with the key's fingerprint and comment, once per insertion (pad A or
-  B). A file that isn't a plain key says so and asks nothing.
+  B), then the update PIN when one is set ("The update PIN"). A file that isn't a plain key says so and asks nothing.
 - **Doing:** the console writes the key to `/run/zircon/debug-key.pub` and starts
   `zircon-debug@enable.service` (polkit lets the console user start that one unit and
   `zircon-debug@disable.service`, nothing else). The root helper `zircon debug enable` checks

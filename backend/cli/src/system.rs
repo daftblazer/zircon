@@ -16,8 +16,8 @@ use zircon_updates::system::{
 
 #[derive(Subcommand)]
 pub enum SystemCmd {
-    /// Stage the newest system update on a medium (root): checked against the image's own keys,
-    /// copied, checked again, then `bootc switch`. Applied on the next boot.
+    /// Stage the newest system update on a medium (root): copied while its signature is
+    /// checked, then `bootc switch`. Applied on the next boot.
     Stage {
         /// The medium's root (the folder holding `updates/`)
         medium: PathBuf,
@@ -40,9 +40,6 @@ pub enum SystemCmd {
 
 #[derive(clap::Args, Clone)]
 pub struct Paths {
-    /// Keys allowed to sign system updates
-    #[arg(long, default_value = system::KEYS_DIR)]
-    keys: PathBuf,
     /// What the running image is (`system.toml`)
     #[arg(long, default_value = system::INFO_FILE)]
     info: PathBuf,
@@ -102,16 +99,12 @@ pub fn run(cmd: SystemCmd) -> Result<bool> {
 fn stage(medium: &Path, paths: &Paths) -> Result<Status> {
     let current = SystemInfo::load(&paths.info)
         .with_context(|| format!("{} is missing: not an appliance", paths.info.display()))?;
-    let keys = system::load_keys(&paths.keys);
     let (packages, unreadable) = zircon_updates::pack::scan(medium);
     for e in unreadable {
         eprintln!("skipping {e}");
     }
-    let p = match system::choose(&packages, &current, zircon_launch::ids::host_arch(), &keys) {
+    let p = match system::choose(&packages, &current, zircon_launch::ids::host_arch()) {
         system::Choice::Update(p) => p.clone(),
-        system::Choice::Untrusted => {
-            bail!("the drive's system update isn't signed by the key this system is locked to")
-        }
         system::Choice::Nothing => {
             return Ok(Status {
                 result: "none".into(),

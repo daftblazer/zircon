@@ -118,16 +118,10 @@ RUN set -eu; w=/usr/lib/zircon/wine; \
 RUN set -eu; \
     kver=$(ls /usr/lib/modules); \
     dracut --no-hostonly --reproducible --zstd -f --omit plymouth "/usr/lib/modules/$kver/initramfs.img" "$kver"
-# Keys allowed to sign system updates for this image. None (the default, or KEYLESS=1): it takes
-# any intact update, once the person at the console says yes.
-COPY packaging/image/system-keys/ /usr/lib/zircon/system-keys/
-ARG KEYLESS=
 # This build's version (build.sh passes the build time); system updates only ever go forward.
 # Declared here, not at the top of the stage: a new value would rebuild every step after it.
 ARG VERSION=0.0.1
-RUN rm -f /usr/lib/zircon/system-keys/README.md \
-    && if [ -n "$KEYLESS" ]; then rm -f /usr/lib/zircon/system-keys/*.pub; fi \
-    && printf 'id = "zircon"\nversion = "%s"\n' "$VERSION" > /usr/lib/zircon/system.toml
+RUN printf 'id = "zircon"\nversion = "%s"\n' "$VERSION" > /usr/lib/zircon/system.toml
 # Offline-first: nothing updates itself over the network (system updates come from /updates/
 # on a drive, or from the update address a person set in Settings). Masking a unit that doesn't
 # exist in this base is harmless. sshd is installed for remote debugging

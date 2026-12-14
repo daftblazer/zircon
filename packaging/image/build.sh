@@ -4,13 +4,14 @@
 #   packaging/image/build.sh                  the OCI image, localhost/zircon:<arch>
 #   packaging/image/build.sh raw              also a raw disk image to write to a USB stick or SD card
 #   packaging/image/build.sh iso              also an installer ISO (internal storage)
-#   packaging/image/build.sh update <repo> --key <file.key>
+#   packaging/image/build.sh update <repo> [--key <file.key>]
 #                                             also a system update: the image saved as an OCI archive
 #                                             and signed into the update repository <repo> (e.g.
 #                                             /run/media/$USER/UPDATES/updates)
 #
-# Signed updates are opt-in: a public key in system-keys/ locks the image to it (see the README
-# there); KEYLESS=1 leaves the keys out anyway (an image to share).
+# The signature on an update only proves the file arrived intact: any Zircon takes any intact
+# update, after asking (and after the update PIN, when the owner set one). Without --key the one
+# key in ~/.config/zircon-repo is used, or one is made there the first time.
 # ARCH=aarch64 (or x86_64) builds for that CPU; the default is this machine's. Another CPU's image
 # builds under qemu-user emulation (binfmt, e.g. qemu-user-static-binfmt), which is much slower.
 # Outputs go in output/<arch>/.
@@ -34,11 +35,6 @@ OUT=$HERE/output/$ARCH
 BIB=quay.io/centos-bootc/bootc-image-builder:latest
 VERSION=${VERSION:-$(date -u +%Y.%-m.%-d.%-H%M)}
 
-if [ -z "${KEYLESS:-}" ] && ls "$HERE"/system-keys/*.pub >/dev/null 2>&1; then
-    echo "note: locked to the keys in packaging/image/system-keys: only updates they signed install"
-else
-    echo "note: no system keys: this image takes any intact system update, after asking"
-fi
 # raw and iso run bootc-image-builder as root: ask for the password once, first, so the whole
 # build runs unattended, and keep sudo's ticket fresh until the end (the image build and
 # bootc-image-builder together take longer than sudo's timeout).
@@ -57,7 +53,7 @@ case $ARCH in
 x86_64) podman build --platform "$platform" -f "$HERE/../wine/Containerfile" -t "$WINE" "$HERE/../wine" ;;
 *) podman build --platform "$platform" --target none -f "$HERE/../wine/Containerfile" -t "$WINE" "$HERE/../wine" ;;
 esac
-podman build --platform "$platform" --build-arg "WINE=$WINE" ${TARGET:+--target "$TARGET"} -f "$HERE/Containerfile" --build-arg "VERSION=$VERSION" --build-arg "KEYLESS=${KEYLESS:-}" -t "$IMAGE" "$ROOT"
+podman build --platform "$platform" --build-arg "WINE=$WINE" ${TARGET:+--target "$TARGET"} -f "$HERE/Containerfile" --build-arg "VERSION=$VERSION" -t "$IMAGE" "$ROOT"
 echo "built $IMAGE ($ARCH), version $VERSION"
 
 case ${1:-} in
@@ -65,8 +61,20 @@ case ${1:-} in
 raw) type=raw ;;
 iso) type=anaconda-iso ;;
 update)
-    repo=${2:?usage: $0 update <repo> --key <file.key>}
+    repo=${2:?usage: $0 update <repo> [--key <file.key>]}
     shift 2
+    if [[ " $* " != *" --key "* ]]; then
+        keys=(~/.config/zircon-repo/*.key)
+        if [ ! -e "${keys[0]}" ]; then
+            (cd "$ROOT" && cargo build -q --release -p zircon-repo)
+            "$ROOT/target/release/zircon-repo" keygen --name zircon
+            keys=(~/.config/zircon-repo/*.key)
+        elif [ ${#keys[@]} -gt 1 ]; then
+            echo "more than one key in ~/.config/zircon-repo: pick one with --key" >&2
+            exit 2
+        fi
+        set -- "$@" --key "${keys[0]}"
+    fi
     mkdir -p "$OUT"
     archive=$OUT/zircon-$VERSION-$ARCH.ociarchive
     rm -f "$archive"
@@ -76,7 +84,7 @@ update)
     rm -f "$archive"
     exit 0
     ;;
-*) echo "usage: $0 [raw|iso|update <repo> --key <file.key>]" >&2; exit 2 ;;
+*) echo "usage: $0 [raw|iso|update <repo> [--key <file.key>]]" >&2; exit 2 ;;
 esac
 
 podman save "$IMAGE" | sudo podman load

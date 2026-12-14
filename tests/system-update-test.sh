@@ -36,7 +36,7 @@ say() { echo "$1" >&3; }
 
 # ---- a new system image, signed onto a drive ----
 ARCH=$(uname -m)
-mkdir -p "$W/img" "$W/media" "$W/data" "$W/state" "$W/run" "$W/keys"
+mkdir -p "$W/img" "$W/media" "$W/data" "$W/state" "$W/run"
 python3 -I scripts/make-oci-archive.py "$W/new.ociarchive" zircon 2026.12.1 || exit 2
 "$REPO" keygen --name "Zircon" --out "$W/project" >/dev/null || exit 2
 "$REPO" keygen --name "Zircon" --out "$W/stranger" >/dev/null || exit 2
@@ -50,8 +50,7 @@ check "its header says system, with the image's id, version and CPU" bash -c \
 "$REPO" check "$W/src/drive/updates" >/dev/null
 check "the drive checks out" [ $? = 0 ]
 
-# ---- the appliance: the image's key, its system.toml, a stand-in bootc ----
-cp "$W/project/zircon.pub" "$W/keys/"
+# ---- the appliance: its system.toml, a stand-in bootc ----
 printf 'id = "zircon"\nversion = "2026.11.6"\n' >"$W/system.toml"
 cat >"$W/bootc" <<EOF
 #!/bin/sh
@@ -75,7 +74,7 @@ EOF
 chmod +x "$W/boot-env"
 boot_entry() { echo "BOOT_IMAGE=/vmlinuz rw ostree=/ostree/boot.0/default/abc/$1" >"$W/cmdline"; }
 boot_entry 0
-HELPER="--keys $W/keys --info $W/system.toml --state $W/state --run $W/run --bootc $W/bootc --boot-env $W/boot-env --cmdline $W/cmdline"
+HELPER="--info $W/system.toml --state $W/state --run $W/run --bootc $W/bootc --boot-env $W/boot-env --cmdline $W/cmdline"
 
 EXTRA=()
 start_console() {
@@ -89,17 +88,17 @@ start_console() {
 }
 stop_console() { say exit; exec 3>&-; wait "$PLAY" 2>/dev/null; }
 
-echo "== a drive signed by a key the image doesn't ship"
+echo "== a drive signed by a stranger: asked, and a no stages nothing"
 start_console 1
 check "insert screen" wait_for "INSERT SCREEN"
 cp -r "$W/src/strange" "$W/media/strange"
-# A system image isn't a matter of the console's trust store (only the image's own keys count),
-# so there is no "Trust updates from" question for it.
+# A system image isn't a matter of the console's trust store (no signer is required; the person
+# at the console decides), so there is no "Trust updates from" question for it.
 check "offers the system update" wait_for "Install a system update\?"
 check "no trust question for a system image" bash -c "! grep -q 'Trust updates from' '$LOG'"
 check "says the console restarts" grep -q "The console restarts to finish" "$LOG"
-say yes
-check "the helper refuses it" wait_for "couldn't be installed: .*isn't signed by the key this system is locked to"
+say no
+sleep 0.5
 check "bootc was never asked" [ ! -e "$W/bootc.log" ]
 check "no restart" [ ! -e "$W/restarted" ]
 check "the bootloader isn't counting" [ ! -e "$W/tries" ]
@@ -256,11 +255,11 @@ say settings
 check "the console still answers" wait_for "SETTINGS:" $((n + 1))
 stop_console
 
-# ---- an image built without keys (the default): not locked to a signer ----
-echo "== an image without keys takes the stranger's drive"
-mkdir -p "$W/nokeys" "$W/k-state" "$W/k-run"
+# ---- the root helper on its own: any signer, but never a damaged file ----
+echo "== the helper takes the stranger's drive"
+mkdir -p "$W/k-state" "$W/k-run"
 cp "$W/system.toml" "$W/k-system.toml"
-out=$("$OD" system stage "$W/src/strange" --keys "$W/nokeys" --info "$W/k-system.toml" --state "$W/k-state" \
+out=$("$OD" system stage "$W/src/strange" --info "$W/k-system.toml" --state "$W/k-state" \
     --run "$W/k-run" --bootc "$W/bootc" --boot-env "$W/boot-env" --cmdline "$W/cmdline" 2>&1)
 echo "$out" >"$W/k-out"
 check "the helper stages it" grep -q '^staged: 2026.12.1' "$W/k-out"
@@ -270,7 +269,7 @@ rm -rf "$W/src/damaged"
 f=$(find "$W/src/damaged/updates" -name "*.hpkg" | head -1)
 printf 'x' | dd of="$f" bs=1 seek=$(( $(stat -c %s "$f") / 2 )) conv=notrunc status=none
 rm -rf "$W/k-state"; mkdir -p "$W/k-state"
-out=$("$OD" system stage "$W/src/damaged" --keys "$W/nokeys" --info "$W/k-system.toml" --state "$W/k-state" \
+out=$("$OD" system stage "$W/src/damaged" --info "$W/k-system.toml" --state "$W/k-state" \
     --run "$W/k-run" --bootc "$W/bootc" --boot-env "$W/boot-env" --cmdline "$W/cmdline" 2>&1)
 echo "$out" >"$W/k-out"
 check "a damaged file is refused" grep -q "damaged or tampered" "$W/k-out"

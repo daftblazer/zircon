@@ -1,8 +1,8 @@
 //! System packages: the appliance's whole OS as an OCI archive of its bootc image (see "System
-//! updates" in `docs/repository-format.md`). An image built with keys takes only what one of them
-//! signed; an image built without keys (the default) takes any update whose signature holds, once
-//! the person at the console says yes. The root helper (`zircon system stage`) checks its own copy
-//! before staging it.
+//! updates" in `docs/repository-format.md`). Any update whose signature holds installs once the
+//! person at the console says yes (and gives the update PIN, when one is set): the signature
+//! catches a damaged or altered file, it doesn't pick a maker. The root helper
+//! (`zircon system stage`) checks its own copy before staging it.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use zircon_launch::version::dotted_cmp;
 
-use crate::{Key, Package};
+use crate::Package;
 
 /// The image config label naming the system (`zircon` for the project's image).
 pub const ID_LABEL: &str = "zircon.system.id";
@@ -19,9 +19,6 @@ pub const ID_LABEL: &str = "zircon.system.id";
 pub const VERSION_LABEL: &str = "org.opencontainers.image.version";
 /// What the running image is: written into it when it's built.
 pub const INFO_FILE: &str = "/usr/lib/zircon/system.toml";
-/// Public keys allowed to sign system packages, in the image (root-owned, read-only). Empty or
-/// missing: the image is not locked to a signer.
-pub const KEYS_DIR: &str = "/usr/lib/zircon/system-keys";
 /// In the console's run folder (`/run/zircon`): what the helper did (`stage`), the result of an
 /// update after the restart (`boot-check`), and the console's mark that its insert screen was
 /// drawn.
@@ -140,55 +137,26 @@ pub fn image_info(archive: &Path) -> Result<ImageInfo, String> {
     })
 }
 
-/// The `.pub` keys in `dir` (the image's system keys).
-pub fn load_keys(dir: &Path) -> Vec<Key> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut keys: Vec<Key> = entries
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "pub"))
-        .filter_map(|e| Key::parse(&std::fs::read_to_string(e.path()).ok()?).ok())
-        .collect();
-    keys.sort_by(|a, b| a.base64.cmp(&b.base64));
-    keys.dedup();
-    keys
-}
-
 /// What [`choose`] found on a medium.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice<'a> {
-    /// The newest system package that updates the running system, signed by an accepted key
-    /// (any key, on an image without keys).
+    /// The newest system package that updates the running system.
     Update(&'a Package),
     /// Nothing newer for this system and CPU.
     Nothing,
-    /// There is one, but no key this system accepts signed it.
-    Untrusted,
 }
 
-/// The newest system package in `packages` that updates `current` on CPU `host`. When `keys` (the
-/// image's own) isn't empty only they may sign it; when it is, any signer will do (the package's
-/// signature is still checked as it's copied, so a damaged file is refused). The console's trust
-/// store doesn't count either way.
-pub fn choose<'a>(
-    packages: &'a [Package],
-    current: &SystemInfo,
-    host: &str,
-    keys: &[Key],
-) -> Choice<'a> {
-    let newer = || {
-        packages
-            .iter()
-            .filter(|p| p.kind == "system" && p.id == current.id && p.arch == host)
-            .filter(|p| dotted_cmp(&p.version, &current.version).is_gt())
-    };
-    match newer()
-        .filter(|p| keys.is_empty() || keys.contains(&p.key))
+/// The newest system package in `packages` that updates `current` on CPU `host`, whoever signed
+/// it (its signature is checked as it's copied, so a damaged file is refused). The console's
+/// trust store doesn't count.
+pub fn choose<'a>(packages: &'a [Package], current: &SystemInfo, host: &str) -> Choice<'a> {
+    match packages
+        .iter()
+        .filter(|p| p.kind == "system" && p.id == current.id && p.arch == host)
+        .filter(|p| dotted_cmp(&p.version, &current.version).is_gt())
         .max_by(|a, b| dotted_cmp(&a.version, &b.version))
     {
         Some(p) => Choice::Update(p),
-        None if newer().next().is_some() => Choice::Untrusted,
         None => Choice::Nothing,
     }
 }

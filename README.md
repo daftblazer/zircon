@@ -60,10 +60,10 @@ sudo dd if=packaging/image/output/x86_64/installer/zircon-installer.img of=/dev/
 Boot the PC from the drive, choose the internal drive on screen and hold A. Details, other
 image kinds and updates: `packaging/image/README.md`.
 
-System updates come on a USB drive, made with `packaging/image/build.sh update` and signed with
-a key of yours (`cargo run --release -p zircon-repo -- keygen --name "Your Name"`). By default
-an image takes any intact update after asking on screen; to lock your own images to your key,
-see `packaging/image/system-keys/README.md`.
+System updates come on a USB drive, made with `packaging/image/build.sh update`. The console
+takes any intact update after asking on screen; the signature inside the file only catches a
+damaged copy (the build makes a key the first time, so there's nothing to set up). To keep other
+people's drives out, set an update PIN in Settings > System.
 
 ## Develop
 

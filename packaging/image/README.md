@@ -111,11 +111,12 @@ credential and a unit that installs it, e.g. in QEMU:
 
 ## System updates
 
-Update drives are always signed (the signature is how a damaged file is caught), but an image
-only insists on a particular key if you build it with one: see `system-keys/README.md`. An image
-without keys takes any intact update after asking. Then, for each new version:
+Update drives are always signed, but only so a damaged file is caught: any Zircon takes any
+intact update after asking (and after the update PIN, when one is set in Settings > System).
+`build.sh update` signs with the one key in `~/.config/zircon-repo`, making one the first time
+(`--key` picks another). For each new version:
 
-    packaging/image/build.sh update /run/media/$USER/UPDATES/updates --key ~/.config/zircon-repo/<name>.key
+    packaging/image/build.sh update /run/media/$USER/UPDATES/updates
 
 Plug the drive into the console: it asks "Install a system update?", stages it, restarts, and
 keeps the new system once its insert screen is drawn, or rolls back to the previous one after

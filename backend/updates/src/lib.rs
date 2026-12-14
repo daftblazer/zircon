@@ -21,7 +21,7 @@ pub use pack::{Header, Package};
 /// The folder on a medium that holds the packages.
 pub const REPO_DIR: &str = "updates";
 /// Theme signers trusted without asking: `(signer name, base64 public key)`. None: a theme's
-/// signer is trusted by the person at the console (system updates: packaging/image/system-keys).
+/// signer is trusted by the person at the console (system updates take any signer).
 pub const BUILT_IN_KEYS: &[(&str, &str)] = &[];
 
 /// Kinds this console installs.

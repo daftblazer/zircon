@@ -62,7 +62,7 @@ enum FileAsk {
 /// A medium's packages being dealt with: a question is on screen.
 pub(crate) struct UpdateFlow {
     medium: Medium,
-    /// The packages whose signer is trusted (or that the system's own keys decide): what's
+    /// The packages whose signer is trusted (and system images, which no signer decides): what's
     /// offered once the questions are answered.
     ready: Vec<Package>,
     stage: Stage,
@@ -207,8 +207,8 @@ impl Console {
         let mut ready = Vec::new();
         let mut asks: Vec<TrustAsk> = Vec::new();
         for p in packs {
-            // A system image is held to the image's own keys (the root helper checks them); the
-            // trust store doesn't count for it.
+            // A system image isn't held to a signer (the person at the console decides, and the
+            // root helper checks the signature); the trust store doesn't count for it.
             let trust = if p.kind == "system" {
                 Trust::Trusted
             } else {
@@ -295,7 +295,7 @@ impl Console {
         details.push(format!("{} in all", sizes(&asked)));
         let restarts = asked.iter().any(|p| p.package.kind == "system");
         if let Some(p) = asked.iter().find(|p| p.package.kind == "system") {
-            // Who made it: an image not locked to a signer takes any, so the person decides.
+            // Who made it: no signer is required, so the person decides.
             details.push(format!(
                 "From \"{}\", key {}",
                 p.package.signer,
