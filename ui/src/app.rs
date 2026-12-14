@@ -2066,7 +2066,13 @@ impl App {
             Scene::Settings(s) => s.page.clone(),
             Scene::Storage(s) => format!("{:?}", s.confirming),
             Scene::Controls(s) => format!("{:?}/{}", s.page, s.slot),
-            Scene::Updates(s) => format!("{}/{:?}/{}", s.list.current, s.digits, s.cursor),
+            Scene::Updates(s) => format!(
+                "{}/{}/{}",
+                s.list.current,
+                s.cursor,
+                // Which digits were typed isn't another screen (there would be ten thousand).
+                s.digits == [0; 4]
+            ),
             Scene::Display(s) => format!("{:?}{}", s.sel, s.vrr),
             Scene::Sound(_) => String::new(),
             Scene::DisplayKeep(s) => s.list.current.to_string(),
