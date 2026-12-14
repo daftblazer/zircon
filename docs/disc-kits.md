@@ -12,7 +12,7 @@ do with it. No decryption keys, no game files and no publisher art go in a kit.
 <kit-dir>/
   recipe.toml      required: what the copy is, what goes on the disc, how it starts
   bin/<program>    optional: the kit's prepare program
-  art/             optional: label.png, title.png, icon.png, backdrop.png copied to the disc's /art
+  art/             optional: label.png, title.png, icon.png, backdrop.png, case.png copied to the disc's /art
   ...              anything else the kit's own build step needs
 ```
 

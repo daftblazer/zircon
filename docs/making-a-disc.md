@@ -60,6 +60,7 @@ Put PNG files in an `art/` folder next to `game/`. All are optional.
 | `art/backdrop.png` | a wide picture behind the title | 16:9, 1920 x 1080 to 3840 x 2160 |
 | `art/icon.png` | a square icon, shown with the saves | 256 x 256 to 1024 x 1024 |
 | `art/label.png` | the picture printed on a disc | 2835 x 2835 |
+| `art/case.png` | the printable case insert: back, spine, front at 300 dpi with 3 mm bleed | 3295 x 2232 (DVD case) or 3295 x 1843 (Blu-ray case) |
 
 ## 4. Check it
 

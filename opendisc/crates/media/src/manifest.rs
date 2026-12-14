@@ -111,6 +111,7 @@ pub const ART_TITLE: &str = "art/title.png";
 pub const ART_LABEL: &str = "art/label.png";
 pub const ART_ICON: &str = "art/icon.png";
 pub const ART_BACKDROP: &str = "art/backdrop.png";
+pub const ART_CASE: &str = "art/case.png";
 /// `art/backdrop.png` is 16:9, from 1920 to 3840 px wide.
 pub const BACKDROP_WIDTHS: std::ops::RangeInclusive<u32> = 1920..=3840;
 /// `art/icon.png` is square, from 256 to 1024 px a side.
@@ -118,6 +119,9 @@ pub const ICON_SIZES: std::ops::RangeInclusive<u32> = 256..=1024;
 pub const TITLE_MAX: (u32, u32) = (2048, 2048);
 /// 120 mm at 600 dpi.
 pub const LABEL_SIZE: (u32, u32) = (2835, 2835);
+/// `art/case.png` is a printable keep-case insert (back, spine, front) at 300 dpi with 3 mm bleed,
+/// exactly one of these: a DVD case (273 x 183 mm trim) or a Blu-ray case (273 x 150 mm trim).
+pub const CASE_SIZES: [(u32, u32); 2] = [(3295, 2232), (3295, 1843)];
 
 impl GameManifest {
     /// Reads `opendisc.toml` at a medium's root and checks everything the files can show: the
@@ -295,7 +299,13 @@ impl GameManifest {
     pub fn check_tree(root: &Path) -> Vec<String> {
         use std::os::unix::fs::PermissionsExt;
         const ROOT: [&str; 4] = [GAME_MANIFEST, "game", "art", "extras"];
-        const ART: [&str; 4] = ["title.png", "label.png", "icon.png", "backdrop.png"];
+        const ART: [&str; 5] = [
+            "title.png",
+            "label.png",
+            "icon.png",
+            "backdrop.png",
+            "case.png",
+        ];
         let mut out = Vec::new();
         let names = |dir: &Path| -> Vec<String> {
             std::fs::read_dir(dir)
@@ -358,7 +368,7 @@ impl GameManifest {
 
     /// Problems with the art files that are present (art is optional; a wrong one is a defect).
     pub fn check_art(root: &Path) -> Vec<String> {
-        [ART_TITLE, ART_LABEL, ART_ICON, ART_BACKDROP]
+        [ART_TITLE, ART_LABEL, ART_ICON, ART_BACKDROP, ART_CASE]
             .into_iter()
             .filter(|path| root.join(path).exists())
             .filter_map(|path| art_file_problem(path, &root.join(path)))
@@ -388,6 +398,10 @@ fn art_problem(path: &str, (w, h): (u32, u32)) -> Option<String> {
         ART_LABEL if (w, h) != LABEL_SIZE => Some(format!(
             "{w}x{h} must be exactly {}x{}",
             LABEL_SIZE.0, LABEL_SIZE.1
+        )),
+        ART_CASE if !CASE_SIZES.contains(&(w, h)) => Some(format!(
+            "{w}x{h} must be exactly {}x{} (DVD case) or {}x{} (Blu-ray case)",
+            CASE_SIZES[0].0, CASE_SIZES[0].1, CASE_SIZES[1].0, CASE_SIZES[1].1
         )),
         ART_ICON if w != h || !ICON_SIZES.contains(&w) => Some(format!(
             "{w}x{h} must be square, {} to {} px a side",
@@ -728,7 +742,14 @@ protocol = 0
         png("label.png", 2835, 2835);
         png("icon.png", 512, 512);
         png("backdrop.png", 3840, 2160);
+        png("case.png", 3295, 2232);
         assert!(GameManifest::check_art(dir.path()).is_empty());
+        // The case insert is exactly a DVD or a Blu-ray wrap.
+        png("case.png", 3295, 1843);
+        assert!(GameManifest::check_art(dir.path()).is_empty());
+        png("case.png", 3300, 2232);
+        assert_eq!(GameManifest::check_art(dir.path()).len(), 1);
+        png("case.png", 3295, 2232);
         // The backdrop is 16:9 and at least 1920 wide.
         png("backdrop.png", 1920, 1200);
         assert_eq!(GameManifest::check_art(dir.path()).len(), 1);

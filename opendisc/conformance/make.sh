@@ -97,7 +97,7 @@ maker new-game "$out/valid/set-1of2" --title "Conformance: two-disc set" --id $i
 maker new-game "$out/valid/set-2of2" --title "Conformance: two-disc set" --id $id_set --disc 2/2 \
     --launch "platform=linux-x86_64,exec=hello.sh" --from "$tmp/shell" >/dev/null
 
-# A disc with all four art files at their fixed paths and sizes.
+# A disc with all five art files at their fixed paths and sizes.
 maker new-game "$out/valid/with-art" --title "Conformance: art" --id $id_art \
     --launch "platform=linux-x86_64,exec=hello.sh" --from "$tmp/shell" >/dev/null
 mkdir -p "$out/valid/with-art/art"
@@ -105,6 +105,7 @@ png "$out/valid/with-art/art/title.png" 1024 512
 png "$out/valid/with-art/art/label.png" 2835 2835
 png "$out/valid/with-art/art/icon.png" 512 512
 png "$out/valid/with-art/art/backdrop.png" 1920 1080
+png "$out/valid/with-art/art/case.png" 3295 2232
 
 # The protocol game (a disc whose launch entry says protocol = 0).
 if ! make -C "$here/test-game" bin/test-game >"$tmp/pg.log" 2>&1; then

@@ -29,6 +29,7 @@ never writes to a disc; the only media it writes are memory cards.
 /art/icon.png         optional: the game's icon, square (copied to the card with its saves)
 /art/label.png        optional: the picture printed on the disc
 /art/backdrop.png     optional: a wide picture shown behind the game's title
+/art/case.png         optional: the printable case insert (back, spine, front)
 /extras/              optional: anything else (manuals, SHA256SUMS); Zircon ignores it
 ```
 
@@ -43,6 +44,12 @@ never writes to a disc; the only media it writes are memory cards.
 | `art/label.png` | PNG, square, for printing | 2835 x 2835 px (120 mm at 600 dpi) |
 | `art/icon.png` | PNG, square, transparency allowed | 256 x 256 to 1024 x 1024 px |
 | `art/backdrop.png` | PNG, 16:9 | 1920 x 1080 to 3840 x 2160 px |
+| `art/case.png` | PNG, for printing | exactly 3295 x 2232 px (DVD case) or 3295 x 1843 px (Blu-ray case) |
+
+`art/label.png` and `art/case.png` are print files, kept on the disc so its packaging can always be
+printed again. A case insert is the whole wrap at 300 dpi with 3 mm bleed on every side: back,
+14 mm spine, front, left to right, for a 273 x 183 mm (DVD keep case) or 273 x 150 mm (Blu-ray
+keep case) trim. Zircon doesn't show either.
 
 Art is optional; a missing or broken art file means no art (`opendisc-maker check` flags it).
 
