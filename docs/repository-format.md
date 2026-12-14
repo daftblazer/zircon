@@ -218,9 +218,10 @@ Themes don't ask for it (they can't change the system, and they have their own t
   move, A on the last box (or Enter) confirms, B cancels; a keyboard's number keys type digits.
   Digits already passed show as dots. A wrong PIN says "Wrong PIN" and clears the boxes; after
   three wrong tries the question ends as a "Not now" (the drive asks again when it is inserted
-  again). Cancelling is a "Not now" too.
-- **Setting it:** Settings > System > Update PIN shows Off or On. Off → enter a new PIN twice
-  (the second must match). On → Change PIN or Turn off, each after the current PIN.
+  again; the third wrong one says "Wrong PIN three times" first). Cancelling is a "Not now" too.
+- **Setting it:** Settings > System shows "Update PIN: Off"; choosing it asks for a new PIN twice
+  (the second must match). With a PIN set there are two rows: "Update PIN: On" (change it) and
+  "Turn off update PIN", each after the current PIN.
 - **Kept:** in `<data>/console.toml` as `update_pin = "<salt hex>:<hash hex>"`: SHA-256 over a
   random 16-byte salt and the four digits, never the digits themselves. No line: no PIN.
 - **Limit:** like the debug confirmation, this stops a stray drive, not a hostile game: the
