@@ -26,6 +26,7 @@ pub mod display;
 pub mod firstboot;
 pub mod installer;
 pub mod language;
+pub mod pin;
 pub mod players;
 pub mod power;
 pub mod sound;
@@ -188,6 +189,8 @@ pub enum Ui {
         update_source: String,
         /// Remote debugging.
         debug: DebugStatus,
+        /// An update PIN is set.
+        update_pin: bool,
     },
     /// The first-boot flow (a new console: language, display, controller, network). The language
     /// is in `Ui::Settings`, sent just before. Sent again when the display mode changed.
@@ -209,6 +212,15 @@ pub enum Ui {
         yes: String,
         no: String,
     },
+    /// The update PIN is asked for (answer with `Input::PinEntered` or `Input::PinCancel`).
+    PinAsk {
+        /// What is being asked ("Enter the update PIN").
+        title: String,
+        /// "" or why it is asked again ("Wrong PIN").
+        notice: String,
+    },
+    /// A PIN question asked from Settings is over (the PIN screen goes away).
+    PinClosed,
     /// Installing package `done + 1` of `total`. `step` names what is happening to it
     /// ("Copying", "Checking", "Installing"; empty: just the package) and `fraction` is how far
     /// the whole job has come (0 to 1) when the console knows it more finely than by package.
@@ -259,6 +271,7 @@ impl Ui {
                 | Ui::Playing { .. }
                 | Ui::FirstBoot { .. }
                 | Ui::UpdateAsk { .. }
+                | Ui::PinAsk { .. }
                 | Ui::Updating { .. }
                 | Ui::DisplayKeep { .. }
         )
@@ -438,6 +451,16 @@ pub enum Input {
     SetUpdates(String),
     /// The answer to `Ui::UpdateAsk`.
     UpdateAnswer(bool),
+    /// The four digits typed for `Ui::PinAsk`.
+    PinEntered(String),
+    /// `Ui::PinAsk` was cancelled.
+    PinCancel,
+    /// Settings > System > Update PIN while Off: choose one.
+    PinSet,
+    /// Settings > System > Update PIN while On: change it (asks for the current one first).
+    PinChange,
+    /// Settings > System > Update PIN while On: turn it off (asks for the current one first).
+    PinOff,
     /// Settings > Check for updates: fetch from the update address now.
     CheckUpdates,
     /// Settings > Update address: forget it.
@@ -737,6 +760,10 @@ pub struct Console {
     net: updates::Network,
     /// A question about a medium's updates is open.
     flow: Option<updates::UpdateFlow>,
+    /// The update PIN (`<salt hex>:<hash hex>`); none: no PIN.
+    update_pin: Option<String>,
+    /// The PIN question that is open.
+    pin: Option<updates::pin::Task>,
     /// Media inserted during a question or a game, dealt with after it.
     waiting_media: Vec<Medium>,
     /// Media without a manifest that an external player recognised, by medium key.
@@ -776,6 +803,9 @@ struct ConsoleSettings {
     /// The channel count the player chose (`sound::Channels::id`), put back at start-up.
     #[serde(default)]
     channels: Option<String>,
+    /// The update PIN, salted and hashed (see [`pin`]); absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    update_pin: Option<String>,
 }
 
 /// The looks Settings offers: `dark` first, the default.
@@ -824,6 +854,7 @@ impl Default for ConsoleSettings {
             startup_disc: default_startup_disc(),
             volume: None,
             channels: None,
+            update_pin: None,
         }
     }
 }
@@ -879,6 +910,7 @@ pub async fn run(
     let accent = known_or_first(settings.accent, &ACCENTS);
     let startup_disc = known_or_first(settings.startup_disc, &STARTUP_DISCS);
     let update_source = settings.update_source;
+    let update_pin = settings.update_pin;
     let language = if language::is_known(&settings.language) {
         settings.language
     } else {
@@ -909,6 +941,8 @@ pub async fn run(
         drives: Vec::new(),
         checked_updates: HashSet::new(),
         flow: None,
+        update_pin,
+        pin: None,
         waiting_media: Vec::new(),
         probed: Default::default(),
         reading: None,
@@ -2012,6 +2046,11 @@ impl Console {
             Input::FirstBootDone => return self.first_boot_done().await,
             Input::SetUpdates(p) => return self.set_updates(&p).await,
             Input::UpdateAnswer(yes) => return self.update_answer(yes).await,
+            Input::PinEntered(digits) => return self.pin_entered(&digits).await,
+            Input::PinCancel => return self.pin_cancel().await,
+            Input::PinSet => return self.pin_start(updates::pin::Task::new_pin()).await,
+            Input::PinChange => return self.pin_start(updates::pin::Task::current(true)).await,
+            Input::PinOff => return self.pin_start(updates::pin::Task::current(false)).await,
             Input::CheckUpdates => return self.check_network(true).await,
             Input::ForgetUpdateSource => return self.forget_update_source().await,
             Input::DebugOff => return self.debug_off().await,
@@ -2136,6 +2175,11 @@ impl Console {
             | Input::SetChannels(_)
             | Input::SetUpdates(_)
             | Input::UpdateAnswer(_)
+            | Input::PinEntered(_)
+            | Input::PinCancel
+            | Input::PinSet
+            | Input::PinChange
+            | Input::PinOff
             | Input::CheckUpdates
             | Input::ForgetUpdateSource
             | Input::DebugOff
@@ -2659,6 +2703,7 @@ impl Console {
                 .collect(),
             update_source: self.update_source.clone(),
             debug: self.debug_status(),
+            update_pin: self.update_pin.is_some(),
         })
         .await;
     }
@@ -2680,6 +2725,7 @@ impl Console {
             startup_disc: self.startup_disc.clone(),
             volume: self.volume,
             channels: self.channels.clone(),
+            update_pin: self.update_pin.clone(),
         };
         if let Err(e) = write_toml(&self.cfg.data_dir.join("console.toml"), &settings) {
             self.send(Ui::Log {
@@ -3421,6 +3467,138 @@ mod disc_tests {
             ),
             ("light", "teal", "show")
         );
+    }
+
+    /// The next PIN question or Settings state, skipping the rest.
+    async fn next_pin(r: &mut Running) -> Ui {
+        loop {
+            match next(r).await {
+                u @ (Ui::PinAsk { .. } | Ui::PinClosed | Ui::Settings { .. }) => return u,
+                _ => continue,
+            }
+        }
+    }
+
+    async fn pin_ask(r: &mut Running) -> (String, String) {
+        match next_pin(r).await {
+            Ui::PinAsk { title, notice } => (title, notice),
+            u => panic!("a PIN question expected, got {u:?}"),
+        }
+    }
+
+    async fn type_pin(r: &mut Running, digits: &str) {
+        r._input
+            .send(Input::PinEntered(digits.into()))
+            .await
+            .unwrap();
+    }
+
+    fn stored_pin(r: &Running) -> Option<String> {
+        read_toml::<ConsoleSettings>(&r._dir.path().join("data/console.toml")).update_pin
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_update_pin_is_set_changed_and_turned_off() {
+        let mut r = start_full(false);
+        assert!(matches!(next(&mut r).await, Ui::InsertScreen { .. }));
+        r._input.send(Input::PinSet).await.unwrap();
+        assert_eq!(pin_ask(&mut r).await.0, "Choose a new PIN");
+        // Not four digits: asked again; a second entry that differs starts over.
+        type_pin(&mut r, "12").await;
+        assert_eq!(pin_ask(&mut r).await.1, "A PIN is four digits");
+        type_pin(&mut r, "1234").await;
+        assert_eq!(pin_ask(&mut r).await.0, "Enter the new PIN again");
+        type_pin(&mut r, "1243").await;
+        assert_eq!(
+            pin_ask(&mut r).await,
+            ("Choose a new PIN".into(), "The PINs didn't match".into())
+        );
+        type_pin(&mut r, "1234").await;
+        pin_ask(&mut r).await;
+        type_pin(&mut r, "1234").await;
+        assert!(matches!(next_pin(&mut r).await, Ui::PinClosed));
+        assert!(matches!(
+            next_pin(&mut r).await,
+            Ui::Settings {
+                update_pin: true,
+                ..
+            }
+        ));
+        let stored = stored_pin(&r).expect("the PIN is stored");
+        assert!(pin::check(&stored, "1234"));
+        assert!(
+            !std::fs::read_to_string(r._dir.path().join("data/console.toml"))
+                .unwrap()
+                .contains("1234")
+        );
+
+        // Changing asks for the current PIN first; B puts everything back.
+        r._input.send(Input::PinChange).await.unwrap();
+        assert_eq!(pin_ask(&mut r).await.0, "Enter the current PIN");
+        type_pin(&mut r, "1234").await;
+        assert_eq!(pin_ask(&mut r).await.0, "Choose a new PIN");
+        r._input.send(Input::PinCancel).await.unwrap();
+        assert!(matches!(next_pin(&mut r).await, Ui::PinClosed));
+        assert!(matches!(
+            next_pin(&mut r).await,
+            Ui::Settings {
+                update_pin: true,
+                ..
+            }
+        ));
+        assert!(pin::check(&stored_pin(&r).unwrap(), "1234"));
+
+        // Turning off: a wrong PIN says so, the right one clears it.
+        r._input.send(Input::PinOff).await.unwrap();
+        pin_ask(&mut r).await;
+        type_pin(&mut r, "0000").await;
+        assert_eq!(pin_ask(&mut r).await.1, "Wrong PIN");
+        type_pin(&mut r, "1234").await;
+        assert!(matches!(next_pin(&mut r).await, Ui::PinClosed));
+        assert!(matches!(
+            next_pin(&mut r).await,
+            Ui::Settings {
+                update_pin: false,
+                ..
+            }
+        ));
+        assert_eq!(stored_pin(&r), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn three_wrong_pins_end_the_question() {
+        let stored = pin::make("4321").unwrap();
+        let mut r = start_state(false, &format!("update_pin = \"{stored}\"\n"), |_| {
+            Vec::new()
+        });
+        assert!(matches!(next(&mut r).await, Ui::InsertScreen { .. }));
+        r._input.send(Input::PinOff).await.unwrap();
+        pin_ask(&mut r).await;
+        type_pin(&mut r, "1111").await;
+        assert_eq!(pin_ask(&mut r).await.1, "Wrong PIN");
+        type_pin(&mut r, "2222").await;
+        assert_eq!(pin_ask(&mut r).await.1, "Wrong PIN");
+        type_pin(&mut r, "3333").await;
+        // The third miss ends it: no fourth try, the PIN is still set.
+        assert!(matches!(next_pin(&mut r).await, Ui::PinClosed));
+        assert!(matches!(
+            next_pin(&mut r).await,
+            Ui::Settings {
+                update_pin: true,
+                ..
+            }
+        ));
+        assert!(pin::check(&stored_pin(&r).unwrap(), "4321"));
+        // Answers with no question open do nothing.
+        type_pin(&mut r, "4321").await;
+        r._input.send(Input::OpenSettings).await.unwrap();
+        assert!(matches!(
+            next_pin(&mut r).await,
+            Ui::Settings {
+                update_pin: true,
+                ..
+            }
+        ));
     }
 
     fn test_disc(root: &Path) -> MediaEvent {

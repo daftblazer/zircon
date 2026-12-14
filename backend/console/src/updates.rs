@@ -8,6 +8,7 @@ use zircon_updates::net::Fetched;
 use zircon_updates::{Installed, Key, Package, Planned, Trust, TrustStore, pack, system};
 
 mod network;
+pub(crate) mod pin;
 
 use crate::debug::DebugKey;
 use crate::{Console, Ui};
@@ -75,6 +76,18 @@ struct TrustAsk {
     /// Another key is trusted under this name.
     changed: bool,
     packs: Vec<Package>,
+}
+
+impl UpdateFlow {
+    /// Saying yes would start a system update or allow remote debugging: what the update PIN
+    /// guards.
+    fn guarded(&self) -> bool {
+        match &self.stage {
+            Stage::Install { asked, .. } => asked.iter().any(|p| p.package.kind == "system"),
+            Stage::Files(asks) => matches!(asks.first(), Some(FileAsk::Debug(_))),
+            Stage::Trust(_) => false,
+        }
+    }
 }
 
 enum Stage {
@@ -176,6 +189,9 @@ impl Console {
         self.waiting_media.retain(|m| m.key != key);
         if self.flow.as_ref().is_some_and(|f| f.medium.key == key) {
             self.flow = None;
+            if self.pin.as_ref().is_some_and(|t| t.gates_flow()) {
+                self.pin = None;
+            }
             return true;
         }
         false
@@ -331,9 +347,23 @@ impl Console {
         true
     }
 
-    /// The answer to the open question.
+    /// The answer to the open question. A yes to something the update PIN guards asks for the
+    /// PIN first (the question stays open until then).
     pub(crate) async fn update_answer(&mut self, yes: bool) {
+        if self.pin.is_some() {
+            return; // the PIN question is the open one
+        }
         let Some(flow) = self.flow.take() else { return };
+        if yes && self.update_pin.is_some() && flow.guarded() {
+            self.flow = Some(flow);
+            self.ask_gate_pin().await;
+            return;
+        }
+        self.answer_flow(flow, yes).await;
+    }
+
+    /// Carries out the answer to a question (the PIN, if one guards it, has been given).
+    async fn answer_flow(&mut self, flow: UpdateFlow, yes: bool) {
         let UpdateFlow {
             medium,
             mut ready,

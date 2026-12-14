@@ -34,6 +34,7 @@ pub struct SettingsInfo {
     pub installs: Vec<InstallInfo>,
     pub update_source: String,
     pub debug: DebugStatus,
+    pub update_pin: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -60,6 +61,8 @@ pub enum UpdatesInfo {
         yes: String,
         no: String,
     },
+    /// The update PIN is asked for.
+    Pin { title: String, notice: String },
     Installing {
         item: String,
         done: u32,

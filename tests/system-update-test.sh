@@ -319,6 +319,154 @@ check "the drop-in is gone" [ ! -e "$W/sshd.d/10-zircon-debug.conf" ]
 stop_console
 rm -rf "$W/media/"*
 
+# ---- the update PIN (docs/repository-format.md, "The update PIN") ----
+echo "== the update PIN: set from Settings"
+check "no PIN question was ever asked before a PIN was set" bash -c "! grep -q 'PIN QUESTION' '$LOG'"
+reset_appliance
+rm -f "$W/debug_authorized_keys" "$W/systemctl.log"
+start_console 10
+check "insert screen" wait_for "INSERT SCREEN" $(grep -c "INSERT SCREEN" "$LOG" | awk '{print $1 + 1}')
+say settings
+check "Settings shows no PIN" wait_for "update PIN: off"
+say pin-set
+check "asks for a new PIN" wait_for "PIN QUESTION: Choose a new PIN"
+say "pin 5555"
+check "asks again" wait_for "PIN QUESTION: Enter the new PIN again"
+say "pin 5556"
+check "a different second PIN starts over" wait_for "PIN QUESTION: Choose a new PIN.*NOTICE: The PINs didn't match"
+say "pin 5555"
+wait_for "PIN QUESTION: Enter the new PIN again" 2 >/dev/null
+say "pin 5555"
+check "Settings shows it on" wait_for "update PIN: on"
+check "it is kept as <salt>:<hash>, never the digits" bash -c "grep -qE '^update_pin = \"[0-9a-f]{32}:[0-9a-f]{64}\"\$' '$W/data/console.toml' && ! grep -q 5555 '$W/data/console.toml' && ! grep -q 5555 '$LOG'"
+check "the hash is SHA-256 over the salt then the four digits" python3 -I -c '
+import hashlib, re, sys
+t = open(sys.argv[1]).read()
+salt, h = re.search(r"update_pin = \"([0-9a-f]+):([0-9a-f]+)\"", t).groups()
+sys.exit(0 if hashlib.sha256(bytes.fromhex(salt) + b"5555").hexdigest() == h else 1)' "$W/data/console.toml"
+say pin-off
+check "turning off asks for the current PIN" wait_for "PIN QUESTION: Enter the current PIN"
+say "pin-cancel"
+sleep 0.3
+check "cancelling keeps the PIN" grep -q '^update_pin = ' "$W/data/console.toml"
+stop_console
+
+echo "== the update PIN: a system update asks after its yes"
+reset_appliance
+printf 'update_pin = "%s"\n' "$(python3 -I -c '
+import hashlib
+salt = bytes(range(16))
+print(salt.hex() + ":" + hashlib.sha256(salt + b"4321").hexdigest())')" >"$W/data/console.toml"
+no_switch() { bash -c "! grep -q switch '$W/bootc.log' && [ ! -e '$W/restarted' ] && [ ! -e '$W/tries' ]"; }
+start_console 11
+check "insert screen" wait_for "INSERT SCREEN" $(grep -c "INSERT SCREEN" "$LOG" | awk '{print $1 + 1}')
+q=$(grep -c 'UPDATE QUESTION: Install a system update' "$LOG")
+p=$(grep -c 'PIN QUESTION: Enter the update PIN' "$LOG")
+cp -r "$W/src/drive" "$W/media/drive"
+check "offers the system update" wait_for "UPDATE QUESTION: Install a system update\?" $((q + 1))
+check "the PIN is not asked before the yes" bash -c "[ \$(grep -c 'PIN QUESTION: Enter the update PIN' '$LOG') = $p ]"
+say yes
+check "asks for the PIN after the yes" wait_for "PIN QUESTION: Enter the update PIN" $((p + 1))
+check "nothing is staged while it waits" no_switch
+say "pin-cancel"
+sleep 0.5
+check "cancelling is a Not now: nothing staged" no_switch
+rm -rf "$W/media/drive"; sleep 0.5
+cp -r "$W/src/drive" "$W/media/drive"
+check "the drive asks again when inserted again" wait_for "UPDATE QUESTION: Install a system update\?" $((q + 2))
+say yes
+check "asks for the PIN again" wait_for "PIN QUESTION: Enter the update PIN" $((p + 2))
+w=$(grep -c 'NOTICE: Wrong PIN' "$LOG")
+say "pin 1111"
+check "a wrong PIN says so" wait_for "PIN QUESTION: Enter the update PIN NOTICE: Wrong PIN" $((w + 1))
+check "and stages nothing" no_switch
+say "pin 2222"
+check "a second wrong PIN" wait_for "NOTICE: Wrong PIN" $((w + 2))
+say "pin 3333"
+check "the third wrong PIN ends the question" wait_for "info: Wrong PIN three times"
+sleep 0.5
+check "nothing staged after three wrong PINs" no_switch
+check "no more PIN questions" bash -c "[ \$(grep -c 'NOTICE: Wrong PIN' '$LOG') = $((w + 2)) ]"
+rm -rf "$W/media/drive"; sleep 0.5
+cp -r "$W/src/drive" "$W/media/drive"
+check "asked again at the next insertion" wait_for "UPDATE QUESTION: Install a system update\?" $((q + 3))
+say yes
+check "PIN asked" wait_for "PIN QUESTION: Enter the update PIN" $((p + 3))
+say "pin 0000"
+wait_for "NOTICE: Wrong PIN" $((w + 3)) >/dev/null
+inst=$(grep -c "System update 2026.12.1 is installed" "$LOG")
+say "pin 4321"
+check "the right PIN stages it" wait_for "System update 2026.12.1 is installed. The console restarts now" $((inst + 1))
+check "bootc switched to the checked copy" grep -qE "^switch --transport oci-archive .*system-2026.12.1.ociarchive$" "$W/bootc.log"
+check "the console restarts" bash -c "for i in \$(seq 30); do [ -e '$W/restarted' ] && exit 0; sleep 0.1; done; exit 1"
+rm -rf "$W/media/drive"
+stop_console
+
+echo "== the update PIN: a theme update never asks for it"
+reset_appliance
+printf 'update_pin = "%s"\n' "$(python3 -I -c '
+import hashlib
+salt = bytes(range(16))
+print(salt.hex() + ":" + hashlib.sha256(salt + b"4321").hexdigest())')" >"$W/data/console.toml"
+mkdir -p "$W/theme"
+cp -r tests/media/update-theme "$W/theme/night"
+"$REPO" pack "$W/theme/night" --key "$W/project/zircon.key" -o "$W/src/themedrive/updates" >/dev/null || exit 2
+start_console 12
+check "insert screen" wait_for "INSERT SCREEN" $(grep -c "INSERT SCREEN" "$LOG" | awk '{print $1 + 1}')
+p=$(grep -c 'PIN QUESTION' "$LOG")
+cp -r "$W/src/themedrive" "$W/media/themedrive"
+check "asks to trust the signer" wait_for 'UPDATE QUESTION: Trust updates from "Zircon"\?'
+say yes
+check "asks to install it" wait_for 'UPDATE QUESTION: Install from "Zircon"\?'
+say yes
+check "the theme installs" wait_for "info: Installed: night .*\(theme\)"
+check "without a PIN question" bash -c "[ \$(grep -c 'PIN QUESTION' '$LOG') = $p ]"
+rm -rf "$W/media/themedrive"
+stop_console
+
+echo "== the update PIN: remote debugging asks after its yes"
+reset_appliance
+printf 'update_pin = "%s"\n' "$(python3 -I -c '
+import hashlib
+salt = bytes(range(16))
+print(salt.hex() + ":" + hashlib.sha256(salt + b"4321").hexdigest())')" >"$W/data/console.toml"
+rm -f "$W/debug_authorized_keys" "$W/systemctl.log"
+start_console 13
+check "insert screen" wait_for "INSERT SCREEN" $(grep -c "INSERT SCREEN" "$LOG" | awk '{print $1 + 1}')
+q=$(grep -c 'UPDATE QUESTION: Allow remote debugging' "$LOG")
+p=$(grep -c 'PIN QUESTION: Enter the update PIN' "$LOG")
+w=$(grep -c 'NOTICE: Wrong PIN' "$LOG")
+mkdir -p "$W/media/keystick3"
+echo "$KEYLINE" >"$W/media/keystick3/zircon-debug.pub"
+check "asks to allow the key" wait_for "UPDATE QUESTION: Allow remote debugging from this key\?" $((q + 1))
+say yes
+check "then asks for the PIN" wait_for "PIN QUESTION: Enter the update PIN" $((p + 1))
+check "nothing is allowed yet" bash -c "[ ! -e '$W/debug_authorized_keys' ] && [ ! -e '$W/systemctl.log' ]"
+say "pin 7777"
+check "a wrong PIN says so" wait_for "NOTICE: Wrong PIN" $((w + 1))
+check "and allows nothing" bash -c "[ ! -e '$W/debug_authorized_keys' ] && [ ! -e '$W/systemctl.log' ]"
+say "pin-cancel"
+sleep 0.5
+check "cancelling allows nothing" bash -c "[ ! -e '$W/debug_authorized_keys' ] && [ ! -e '$W/systemctl.log' ]"
+rm -rf "$W/media/keystick3"; sleep 0.5
+mkdir -p "$W/media/keystick4"
+echo "$KEYLINE" >"$W/media/keystick4/zircon-debug.pub"
+check "asked again at the next insertion" wait_for "UPDATE QUESTION: Allow remote debugging from this key\?" $((q + 2))
+say yes
+wait_for "PIN QUESTION: Enter the update PIN" $((p + 2)) >/dev/null
+on=$(grep -c "Remote debugging is on" "$LOG")
+say "pin 4321"
+check "the right PIN switches debugging on" wait_for "info: Remote debugging is on: ssh zircon@" $((on + 1))
+check "the key can log in" grep -qx "$KEYLINE" "$W/debug_authorized_keys"
+shown=$(grep -c "remote debugging: on" "$LOG")
+say settings
+check "Settings shows it on" wait_for "remote debugging: on" $((shown + 1))
+off=$(grep -c "info: Remote debugging is off" "$LOG")
+say debug-off
+check "switched off again" wait_for "info: Remote debugging is off" $((off + 1))
+stop_console
+rm -rf "$W/media/"*
+
 echo "== a debugging key with options"
 mkdir -p "$W/media/badkey"
 echo "command=\"/bin/sh\" $KEYLINE" >"$W/media/badkey/zircon-debug.pub"

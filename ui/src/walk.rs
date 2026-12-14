@@ -758,6 +758,38 @@ fn scenarios() -> Vec<Scenario> {
                 no: "Not now".into(),
             }]
         }),
+        // The update PIN's question (what a system update or remote debugging asks after its yes),
+        // empty, and again after a wrong try.
+        s("pinask", first_boot_done, |_| {
+            vec![Ui::PinAsk {
+                title: "Enter the update PIN".into(),
+                notice: String::new(),
+            }]
+        }),
+        s("pinwrong", first_boot_done, |_| {
+            vec![Ui::PinAsk {
+                title: "Enter the update PIN".into(),
+                notice: "Wrong PIN".into(),
+            }]
+        }),
+        // A PIN is set: Settings > System > Update PIN offers Change and Turn off, each asking for
+        // the current PIN (the walker types 0000 or whatever its keys leave: a wrong PIN, then the
+        // third wrong one goes back to Settings).
+        Scenario {
+            max_depth: 8,
+            ..s(
+                "updatepin",
+                |fx| {
+                    first_boot_done(fx);
+                    let stored = zircon_console::pin::make("7391").unwrap_or_default();
+                    write(
+                        &fx.data.join("console.toml"),
+                        format!("update_pin = \"{stored}\"\n"),
+                    );
+                },
+                none,
+            )
+        },
         s("updateaddress", first_boot_done, |_| {
             vec![Ui::UpdateAsk {
                 question: "Fetch updates from this address?".into(),

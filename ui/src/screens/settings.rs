@@ -143,6 +143,34 @@ impl Settings {
                     )
                     .act("open-storage"),
                 ];
+                v.push(if info.update_pin {
+                    entry(
+                        "Update PIN",
+                        "gear",
+                        "On",
+                        "A system update and remote debugging ask for it first.\n\nA changes the PIN.",
+                    )
+                    .act("pin-change")
+                } else {
+                    entry(
+                        "Update PIN",
+                        "gear",
+                        "Off",
+                        "A four-digit PIN that a system update or remote debugging asks for after you say yes.",
+                    )
+                    .act("pin-set")
+                });
+                if info.update_pin {
+                    v.push(
+                        entry(
+                            "Turn off update PIN",
+                            "gear",
+                            "\u{203a}",
+                            "Asks for the current PIN.",
+                        )
+                        .act("pin-off"),
+                    );
+                }
                 if info.debug.available {
                     let hint = if info.debug.on {
                         let at = if info.debug.addresses.is_empty() {

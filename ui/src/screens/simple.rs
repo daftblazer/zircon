@@ -351,17 +351,52 @@ impl DisplayKeep {
 #[derive(Default)]
 pub struct Updates {
     pub list: ListState,
+    /// The update PIN being typed: the four digits and the box the cursor is in.
+    pub digits: [u8; 4],
+    pub cursor: usize,
 }
 
 impl Updates {
     fn rows(c: &Ctx) -> Vec<Row> {
         match &c.updates {
             UpdatesInfo::Ask { yes, no, .. } => vec![Row::new(yes.clone()), Row::new(no.clone())],
-            UpdatesInfo::Installing { .. } => Vec::new(),
+            UpdatesInfo::Pin { .. } | UpdatesInfo::Installing { .. } => Vec::new(),
+        }
+    }
+
+    /// The PIN question's keys: up and down change the digit, left and right move, A on the last
+    /// box confirms, B cancels, number keys type.
+    fn nav_pin(&mut self, action: &str, out: &mut Acts) {
+        let last = self.digits.len() - 1;
+        match action {
+            "up" => self.digits[self.cursor] = (self.digits[self.cursor] + 1) % 10,
+            "down" => self.digits[self.cursor] = (self.digits[self.cursor] + 9) % 10,
+            "left" => self.cursor = self.cursor.saturating_sub(1),
+            "right" => self.cursor = (self.cursor + 1).min(last),
+            "accept" if self.cursor < last => self.cursor += 1,
+            "accept" => {
+                let pin: String = self.digits.iter().map(|d| char::from(b'0' + d)).collect();
+                // The next question (or "Wrong PIN") starts with empty boxes.
+                *self = Updates::default();
+                act(out, "pin", &pin);
+            }
+            "back" => act(out, "pin-cancel", ""),
+            other => {
+                if let Some(d) = other
+                    .strip_prefix("digit")
+                    .and_then(|d| d.parse::<u8>().ok())
+                {
+                    self.digits[self.cursor] = d;
+                    self.cursor = (self.cursor + 1).min(last);
+                }
+            }
         }
     }
 
     pub fn nav(&mut self, c: &Ctx, now: Instant, action: &str, out: &mut Acts) {
+        if matches!(c.updates, UpdatesInfo::Pin { .. }) {
+            return self.nav_pin(action, out);
+        }
         if !matches!(c.updates, UpdatesInfo::Ask { .. }) {
             return;
         }
@@ -375,6 +410,45 @@ impl Updates {
                 }
             }
         }
+    }
+
+    /// The four digit boxes: the one under the cursor is the focus plate, digits already passed
+    /// are dots.
+    fn pin_boxes<'a>(&self, cx: &Cx, d: &mut Dlg<'a>) {
+        let (u, t) = (cx.u, &cx.look);
+        let (w, h, gap) = (130.0 * u, 150.0 * u, 28.0 * u);
+        let total = 4.0 * w + 3.0 * gap;
+        let x0 = (d.w - total) / 2.0;
+        for (i, digit) in self.digits.iter().enumerate() {
+            let x = x0 + i as f32 * (w + gap);
+            let (text, ink) = if i == self.cursor {
+                (digit.to_string(), t.accent_ink)
+            } else if i < self.cursor {
+                ("\u{2022}".to_string(), t.text)
+            } else {
+                (digit.to_string(), alpha_of(t.text, 0.6))
+            };
+            let label = container(txt_w(text, 72.0 * u, ink, Weight::Semi))
+                .width(w)
+                .height(h)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Center);
+            let el = if i == self.cursor {
+                boxed(
+                    w,
+                    h,
+                    crate::theme::RADIUS_ROW * u,
+                    t.accent,
+                    None,
+                    Some(label.into()),
+                )
+                .into()
+            } else {
+                plate(cx, w, h, crate::theme::RADIUS_ROW * u, Some(label.into()))
+            };
+            d.items.push(at(x, d.y, el));
+        }
+        d.y += h + 36.0 * u;
     }
 
     pub fn view<'a>(&self, cx: &Cx, c: &Ctx) -> El<'a> {
@@ -399,6 +473,24 @@ impl Updates {
                 d.finish(&[
                     ("A", "Choose"),
                     ("B", if no.is_empty() { "Not now" } else { no }),
+                ])
+            }
+            UpdatesInfo::Pin { title, notice } => {
+                let mut d = Dlg::new(cx, 1040.0, Some("update"), title);
+                d.gap(6.0);
+                self.pin_boxes(cx, &mut d);
+                // Always a line, so the dialog doesn't change height when "Wrong PIN" shows.
+                d.para(if notice.is_empty() { " " } else { notice }, t.warm);
+                d.finish(&[
+                    (
+                        "A",
+                        if self.cursor + 1 == self.digits.len() {
+                            "Confirm"
+                        } else {
+                            "Next"
+                        },
+                    ),
+                    ("B", "Not now"),
                 ])
             }
             UpdatesInfo::Installing {

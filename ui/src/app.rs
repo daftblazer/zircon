@@ -1428,6 +1428,7 @@ impl App {
                 installs,
                 update_source,
                 debug,
+                update_pin,
             } => {
                 self.ctx.settings = SettingsInfo {
                     updates,
@@ -1439,6 +1440,7 @@ impl App {
                     installs,
                     update_source,
                     debug,
+                    update_pin,
                 };
                 self.set_look();
             }
@@ -1495,6 +1497,20 @@ impl App {
                 };
                 self.base = Some(Screen::Updates);
                 self.stack.clear();
+            }
+            Ui::PinAsk { title, notice } => {
+                self.ctx.updates = UpdatesInfo::Pin { title, notice };
+                // Over an update question the screen is already up; from Settings it opens over
+                // them (`Ui::PinClosed` takes it away).
+                if self.base != Some(Screen::Updates) && self.stack.last() != Some(&Screen::Updates)
+                {
+                    self.push(Screen::Updates);
+                }
+            }
+            Ui::PinClosed => {
+                if self.stack.last() == Some(&Screen::Updates) {
+                    self.pop();
+                }
             }
             Ui::Updating {
                 item,
@@ -2050,7 +2066,7 @@ impl App {
             Scene::Settings(s) => s.page.clone(),
             Scene::Storage(s) => format!("{:?}", s.confirming),
             Scene::Controls(s) => format!("{:?}/{}", s.page, s.slot),
-            Scene::Updates(s) => s.list.current.to_string(),
+            Scene::Updates(s) => format!("{}/{:?}/{}", s.list.current, s.digits, s.cursor),
             Scene::Display(s) => format!("{:?}{}", s.sel, s.vrr),
             Scene::Sound(_) => String::new(),
             Scene::DisplayKeep(s) => s.list.current.to_string(),
@@ -2218,6 +2234,10 @@ pub fn key_action(key: &keyboard::Key) -> Option<&'static str> {
         Key::Named(Named::F1) => "combo",
         Key::Named(Named::ContextMenu | Named::Tab) => "start",
         Key::Character(c) if c.eq_ignore_ascii_case("x") => "x",
+        Key::Character(c) if c.len() == 1 && c.as_bytes()[0].is_ascii_digit() => [
+            "digit0", "digit1", "digit2", "digit3", "digit4", "digit5", "digit6", "digit7",
+            "digit8", "digit9",
+        ][(c.as_bytes()[0] - b'0') as usize],
         Key::Character(c) if c.eq_ignore_ascii_case("y") => "y",
         _ => return None,
     })

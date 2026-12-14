@@ -146,7 +146,7 @@ pub async fn play(a: PlayArgs) -> Result<bool> {
 
     println!(
         "commands: menu, resume, reset, quit, internal, card <n>, card cancel, \
-         updates <auto|ask|off>, yes, no, saves, format <drive>, restore <place> <id> <entry>, \
+         updates <auto|ask|off>, yes, no, pin NNNN, pin-cancel, pin-set, pin-change, pin-off, saves, format <drive>, restore <place> <id> <entry>, \
          sleep, poweroff, exit"
     );
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -162,6 +162,11 @@ pub async fn play(a: PlayArgs) -> Result<bool> {
             "settings" => Input::OpenSettings,
             "yes" => Input::UpdateAnswer(true),
             "no" => Input::UpdateAnswer(false),
+            "pin-cancel" => Input::PinCancel,
+            "pin-set" => Input::PinSet,
+            "pin-change" => Input::PinChange,
+            "pin-off" => Input::PinOff,
+            other if other.starts_with("pin ") => Input::PinEntered(other[4..].trim().into()),
             "check-updates" => Input::CheckUpdates,
             "forget-update-source" => Input::ForgetUpdateSource,
             "debug-off" => Input::DebugOff,
@@ -342,12 +347,14 @@ fn describe(u: &Ui) -> String {
             installs,
             update_source,
             debug,
+            update_pin,
             ..
         } => {
             format!(
-                "SETTINGS: updates: {updates}, update address: {update_source:?}, remote debugging: {} [{}], language: {language}, installed games: {}",
+                "SETTINGS: updates: {updates}, update address: {update_source:?}, remote debugging: {} [{}], update PIN: {}, language: {language}, installed games: {}",
                 if debug.on { "on" } else { "off" },
                 debug.addresses.join(", "),
+                if *update_pin { "on" } else { "off" },
                 installs.len()
             )
         }
@@ -355,6 +362,15 @@ fn describe(u: &Ui) -> String {
             "FIRST BOOT: {} display outputs, {} network adapters",
             outputs.len(),
             links.len()
+        ),
+        Ui::PinClosed => "PIN QUESTION CLOSED".to_string(),
+        Ui::PinAsk { title, notice } => format!(
+            "PIN QUESTION: {title}{} (type: pin NNNN | pin-cancel)",
+            if notice.is_empty() {
+                String::new()
+            } else {
+                format!(" NOTICE: {notice}")
+            }
         ),
         Ui::UpdateAsk {
             question,
