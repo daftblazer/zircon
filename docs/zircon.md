@@ -7,6 +7,20 @@ Zircon does it: what the standards leave to the player.
 A disc is the only way to start a game: there is no library and no game picker. A game starts when
 its disc is in the drive, and pulling the disc stops it.
 
+## No scorekeeping
+
+Zircon is played like a cartridge console, for fun, not to keep score. The console never counts,
+tracks or shows anything about how you play:
+
+- no play time, no "last played" or "recently played" lists, no play streaks;
+- no achievements, trophies, completion percentages or progress bars of the console's own (a game
+  may still show its own inside the game; the Steam API answers keep games working, nothing more);
+- no badges, reminders or nudges to keep playing or to finish a game.
+
+A game can sit paused for hours and nothing notices. The only date Zircon shows is when a save was
+written, in the Save manager, because it tells saves apart. This holds for every screen, theme,
+overlay and the quick dock; a feature that needs any of the above is out.
+
 ## What happens when a medium goes in
 
 1. `zircon-media` (udisks2, or a watched folder in development) mounts it and the standard's
