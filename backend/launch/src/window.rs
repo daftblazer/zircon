@@ -3,7 +3,8 @@
 //! The frontend and the game share the compositor's X display (gamescope's or cage's Xwayland;
 //! Wine and most PC games are X11). The game is ready when it maps a top-level window the
 //! frontend didn't already have: not one that existed before the launch, not a tiny helper
-//! window, not one owned by the frontend's own process.
+//! window, not one owned by the frontend's own process. A new window mapped tiny counts once it
+//! is resized to a real size.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -96,6 +97,9 @@ impl Watcher {
             .name("window-watch".into())
             .spawn(move || {
                 let deadline = Instant::now() + FALLBACK;
+                // New windows mapped while still too small: some games (The Sims 2) map theirs
+                // at 1x1 and resize it right after, so a resize gets a second look.
+                let mut small = HashSet::new();
                 loop {
                     if tx.is_closed() || !group_alive(pid) {
                         return;
@@ -104,10 +108,26 @@ impl Watcher {
                         Ok(Some(Event::MapNotify(e)))
                             if e.event == self.root
                                 && !e.override_redirect
-                                && !self.before.contains(&e.window)
+                                && !self.before.contains(&e.window) =>
+                        {
+                            if self.is_the_game(e.window) {
+                                break;
+                            }
+                            small.insert(e.window);
+                            continue;
+                        }
+                        Ok(Some(Event::ConfigureNotify(e)))
+                            if e.event == self.root
+                                && small.contains(&e.window)
+                                && e.width >= MIN_SIZE
+                                && e.height >= MIN_SIZE
                                 && self.is_the_game(e.window) =>
                         {
                             break;
+                        }
+                        Ok(Some(Event::UnmapNotify(e))) if e.event == self.root => {
+                            small.remove(&e.window);
+                            continue;
                         }
                         Ok(Some(_)) => continue,
                         Ok(None) => {}
