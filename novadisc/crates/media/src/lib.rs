@@ -38,7 +38,7 @@ pub enum MediumKind {
 /// A medium with several markers is read in that order. `None` only when `root` isn't a
 /// readable folder.
 pub fn classify(root: &Path) -> Option<MediumKind> {
-    if manifest::game_manifest(root).is_some() {
+    if root.join(manifest::GAME_MANIFEST).is_file() {
         Some(MediumKind::Game(GameManifest::load(root)))
     } else if root.join(manifest::VIDEO_MANIFEST).is_file() {
         Some(MediumKind::Video(VideoHeader::load(root)))

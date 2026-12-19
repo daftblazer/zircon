@@ -144,18 +144,6 @@ impl ManifestProblem {
 /// Where a game disc's manifest is, relative to the medium root.
 pub const GAME_MANIFEST: &str = "novadisc.toml";
 
-/// The format's first name, on discs burned before 2026-12-19: the manifest is `<name>.toml` and
-/// its format number is the key `<name>`; the rest is the same. Only read, never written.
-const FIRST_NAME: &str = "opendisc";
-
-/// The manifest file of the game disc at `root`, if there is one.
-pub fn game_manifest(root: &Path) -> Option<std::path::PathBuf> {
-    [GAME_MANIFEST.to_string(), format!("{FIRST_NAME}.toml")]
-        .into_iter()
-        .map(|n| root.join(n))
-        .find(|p| p.is_file())
-}
-
 /// Art files at their fixed paths, with the largest size each may have (`label.png` must be
 /// exactly that size). See "Art files" in `docs/disc-format.md`.
 pub const ART_TITLE: &str = "art/title.png";
@@ -174,8 +162,8 @@ impl GameManifest {
     /// Reads `novadisc.toml` at a medium's root and checks everything the files can show: the
     /// manifest, and that every launch target exists inside `game/`.
     pub fn load(root: &Path) -> Result<Self, ManifestProblem> {
-        let path = game_manifest(root).unwrap_or_else(|| root.join(GAME_MANIFEST));
-        let text = read_small(&path).map_err(|e| ManifestProblem::Unreadable(e.to_string()))?;
+        let text = read_small(&root.join(GAME_MANIFEST))
+            .map_err(|e| ManifestProblem::Unreadable(e.to_string()))?;
         let m = Self::parse(&text)?;
         m.check_launch_targets(root)
             .map_err(ManifestProblem::Invalid)?;
@@ -188,11 +176,6 @@ impl GameManifest {
         let mut table: toml::Table = text
             .parse()
             .map_err(|e: toml::de::Error| invalid(e.message().to_string()))?;
-        if !table.contains_key("novadisc")
-            && let Some(format) = table.remove(FIRST_NAME)
-        {
-            table.insert("novadisc".into(), format);
-        }
         // Version gates first, so an old or newer manifest gets its own message, not a parse error.
         match table.get("novadisc") {
             None => return Err(ManifestProblem::OldFormat),
@@ -812,30 +795,6 @@ protocol = 0
             GameManifest::parse(&GAME.replace("novadisc = 1", "novadisc = 2")),
             Err(ManifestProblem::NeedsUpdate(_))
         ));
-    }
-
-    #[test]
-    fn a_disc_burned_under_the_first_name_still_plays() {
-        let d = tempfile::tempdir().unwrap();
-        let old = "opendisc = 1\nid = \"steam:1\"\ntitle = \"S\"\n\
-                   [[launch]]\nplatform = \"linux-x86_64\"\nexec = \"run.sh\"\n";
-        std::fs::create_dir(d.path().join("game")).unwrap();
-        std::fs::write(d.path().join("game/run.sh"), "").unwrap();
-        assert_eq!(game_manifest(d.path()), None);
-        std::fs::write(d.path().join("opendisc.toml"), old).unwrap();
-        let m = GameManifest::load(d.path()).unwrap();
-        assert_eq!(
-            m,
-            GameManifest::parse(&old.replace("opendisc", "novadisc")).unwrap()
-        );
-        assert!(m.to_toml().contains("novadisc = 1") && !m.to_toml().contains("opendisc"));
-        // The current name wins when a medium has both.
-        std::fs::write(
-            d.path().join(GAME_MANIFEST),
-            old.replace("opendisc", "novadisc"),
-        )
-        .unwrap();
-        assert_eq!(game_manifest(d.path()), Some(d.path().join(GAME_MANIFEST)));
     }
 
     const PARTS: &str = r#"novadisc = 1

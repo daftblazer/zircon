@@ -280,8 +280,7 @@ fn list_game(game: &Path) -> Result<Vec<Entry>, (String, io::Error)> {
 /// Cheap (no file is read), and any change to the manifest or the files' set or sizes changes it.
 pub fn fingerprint(disc: &Path) -> io::Result<String> {
     let mut h = blake3::Hasher::new();
-    let manifest =
-        fs::read(novadisc_media::manifest::game_manifest(disc).ok_or(io::ErrorKind::NotFound)?)?;
+    let manifest = fs::read(disc.join(novadisc_media::manifest::GAME_MANIFEST))?;
     h.update(&(manifest.len() as u64).to_le_bytes());
     h.update(&manifest);
     let files = list_game(&disc.join(GAME)).map_err(|(_, e)| e)?;
