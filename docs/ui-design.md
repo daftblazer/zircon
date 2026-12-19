@@ -62,7 +62,9 @@ All sizes are in units of a 1080-high screen (`u = height / 1080`).
   64 u) is centred, 250 u tall at most 900 u wide, top at 300 u. Home: under it a solid Play pill
   (accent fill, 78 u tall, an ink disc with the A in the accent colour, "Play" 34 u semibold in
   ink), and the Menu hint pill at the bottom. Installing: a 10 u meter 760 u wide, then
-  "Installing  ·  22%" (31 u) and "8.2 GB of 36.1 GB" (24 u at 60 %). Loading, reading, saving:
+  "Installing  ·  22%" (31 u) and "8.2 GB of 36.1 GB" (24 u at 60 %). A set that needs its next
+  disc: "Insert disc 2 of 3" (44 u semibold), a quiet 28 u line under it, and "Not now" (B) beside
+  Menu in the hint pill. Loading, reading, saving:
   one quiet 31 u line ("Loading") under the title. The status pill stays at the top right.
 - **Settings and every screen like it (Display, Sound, Controllers, Appearance, Storage,
   Updates, System, first boot, installer):** a glass sidebar pane (about 500 u wide) with the

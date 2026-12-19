@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use novadisc_protocol::{CardPurpose, Command, Event, GameConfig};
 use tokio::sync::mpsc;
-use zircon_install::{InstallError, Installs, Overlay};
+use zircon_install::{InParts, InstallError, Installs, Overlay};
 use zircon_launch::{GameSession, LaunchOptions, Program, SessionMsg};
 use zircon_media::manifest::{ART_BACKDROP, ART_ICON, ART_LABEL, ART_TITLE, art_file_problem};
 use zircon_media::{CardManifest, GameManifest, MediaEvent, Medium, MediumKind, VideoHeader};
@@ -288,6 +288,9 @@ pub struct InsertedDisc {
     pub label: Option<String>,
     /// The disc's wide picture (`art/backdrop.png`), if the disc has a valid one.
     pub backdrop: Option<String>,
+    /// Not in the drive but wanted there: disc `[n, total]` of a game on several discs that is
+    /// partly installed. [`Input::NotNow`] stops asking.
+    pub wanted: Option<[u32; 2]>,
 }
 
 /// How the console looks: the player's choices in Settings, sent with every insert screen so the
@@ -493,6 +496,9 @@ pub enum Input {
     SetStartupDisc(String),
     /// The home screen's A on the game or disc still in the drive: play it again.
     PlayDisc,
+    /// The home screen's B while it asks for the next disc of a set: not now. What is installed
+    /// of it stays.
+    NotNow,
     /// The UI drew its first insert screen: a new system has proved itself.
     UiReady,
     /// The system is about to sleep or shut down ([`power::watch`]): pause or stop the game,
@@ -772,6 +778,8 @@ pub struct Console {
     reading: Option<tokio::time::Instant>,
     /// A game is being installed from its disc; it starts when the copy is done.
     installing: Option<Installing>,
+    /// The disc of a partly installed set the home screen asks for.
+    wanted: Option<Wanted>,
     /// Removable USB drives that can be erased and formatted whole (the save manager's list).
     usb_drives: Vec<zircon_media::UsbDrive>,
     /// The volume and channel count the player chose (`<data>/console.toml`).
@@ -947,6 +955,7 @@ pub async fn run(
         probed: Default::default(),
         reading: None,
         installing: None,
+        wanted: None,
         usb_drives: Vec::new(),
         volume: settings.volume,
         channels: settings
@@ -1115,7 +1124,9 @@ impl Console {
     fn insert_screen(&self) -> Ui {
         Ui::InsertScreen {
             card: self.card_status(),
-            disc: self.shown_disc().and_then(disc_info),
+            disc: self
+                .wanted_info()
+                .or_else(|| self.shown_disc().and_then(disc_info)),
             look: Look {
                 appearance: self.appearance.clone(),
                 accent: self.accent.clone(),
@@ -1556,6 +1567,12 @@ impl Console {
         if self.game.is_some() {
             return;
         }
+        if self.installing.is_some() {
+            // In another drive: it waits there (the next disc of a set is found when its turn
+            // comes, any other is on the home screen later).
+            self.handled.insert(m.key.clone());
+            return;
+        }
         if self.handled.insert(m.key.clone()) {
             // A disc that was in before the console started waits on the home screen when
             // Settings says so, and while a display mode is on trial: the game would start
@@ -1709,14 +1726,21 @@ impl Console {
 
         // Installed from this very disc already? Then it starts at once; otherwise it is
         // (re)installed first, with progress, and `install_tick` comes back here.
-        let root = m.root.clone();
-        let fingerprint = tokio::task::spawn_blocking(move || zircon_install::fingerprint(&root))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| format!("This disc can't be read: {}", plain_error(&e)))?;
+        let (root, mf, platform) = (m.root.clone(), manifest.clone(), plan.platform);
+        let fingerprint = tokio::task::spawn_blocking(move || {
+            if mf.part.is_empty() {
+                zircon_install::fingerprint(&root)
+            } else {
+                zircon_install::parts_fingerprint(&root, &mf, platform)
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("This disc can't be read: {}", plain_error(&e)))?;
         let installs = self.installs();
+        self.check_wanted(m, manifest, &plan, &fingerprint)?;
         if !installs.is_current(&manifest.id.save_folder(), &fingerprint) {
-            self.begin_install(m, manifest, fingerprint);
+            self.begin_install(m, manifest, &plan, fingerprint);
             self.send(Ui::Installing {
                 title: manifest.title.clone(),
                 done: 0,
@@ -1773,6 +1797,7 @@ impl Console {
     /// disc it recognises by its files, see [`players`]); its resume state stays on internal
     /// memory.
     async fn try_start_video(&mut self, m: &Medium, title: Title) -> Result<Game, String> {
+        self.wanted = None;
         let player = match self.probed.get(&m.key) {
             Some(p) => p.clone(),
             None => players::find(&self.cfg.players_dirs, players::VIDEO)
@@ -2064,6 +2089,7 @@ impl Console {
                     .await;
             }
             Input::PlayDisc => return self.play_disc().await,
+            Input::NotNow => return self.not_now().await,
             Input::DeleteInstall(id) => return self.delete_install(&id).await,
             Input::UiReady => {
                 // Also arrives while a game is starting (a disc that plays at startup).
@@ -2187,6 +2213,7 @@ impl Console {
             | Input::SetAccent(_)
             | Input::SetStartupDisc(_)
             | Input::PlayDisc
+            | Input::NotNow
             | Input::SetLanguage(_)
             | Input::SetDisplayMode { .. }
             | Input::FirstBootDone
@@ -2697,7 +2724,11 @@ impl Console {
                 .into_iter()
                 .map(|g| InstallInfo {
                     id: g.id,
-                    title: g.title,
+                    title: if g.complete {
+                        g.title
+                    } else {
+                        format!("{} (not all discs yet)", g.title)
+                    },
                     bytes: g.bytes,
                 })
                 .collect(),
@@ -2857,6 +2888,7 @@ fn disc_info(m: &Medium) -> Option<InsertedDisc> {
                 art: a.art,
                 label: a.label,
                 backdrop: a.backdrop,
+                wanted: None,
             })
         }
         MediumKind::Video(Ok(header)) => Some(InsertedDisc {
@@ -2864,6 +2896,7 @@ fn disc_info(m: &Medium) -> Option<InsertedDisc> {
             art: None,
             label: None,
             backdrop: None,
+            wanted: None,
         }),
         _ => None,
     }
@@ -2897,7 +2930,21 @@ struct Installing {
     /// Bytes copied and the total, written by the copying thread.
     done: Arc<AtomicU64>,
     total: Arc<AtomicU64>,
-    task: tokio::task::JoinHandle<Result<(), InstallError>>,
+    /// What ends it well: `None`, the game is in; a number, that disc of its set is next.
+    task: tokio::task::JoinHandle<Result<Option<u32>, InstallError>>,
+    fingerprint: String,
+    /// How many discs the game is on.
+    discs: u32,
+}
+
+/// The disc of a partly installed set that the home screen asks for.
+#[derive(Clone)]
+struct Wanted {
+    id: String,
+    title: String,
+    fingerprint: String,
+    number: u32,
+    total: u32,
 }
 
 impl Console {
@@ -2906,29 +2953,47 @@ impl Console {
     }
 
     /// Starts copying the disc's game to storage on a thread of its own.
-    fn begin_install(&mut self, m: &Medium, manifest: &GameManifest, fingerprint: String) {
+    fn begin_install(
+        &mut self,
+        m: &Medium,
+        manifest: &GameManifest,
+        plan: &zircon_launch::Plan,
+        fingerprint: String,
+    ) {
         let cancel = Arc::new(AtomicBool::new(false));
         let (done, total) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
-        let (installs, id, title, root) = (
+        let (installs, id, title) = (
             self.installs(),
             manifest.id.save_folder(),
             manifest.title.clone(),
-            m.root.clone(),
         );
         let (c, d, t) = (cancel.clone(), done.clone(), total.clone());
-        let (id2, title2) = (id.clone(), title.clone());
+        let (id2, fp, mf, root) = (
+            id.clone(),
+            fingerprint.clone(),
+            manifest.clone(),
+            m.root.clone(),
+        );
+        let (platform, exec) = (plan.platform, plan.program.exec.clone());
         let task = tokio::task::spawn_blocking(move || {
-            installs.install(
-                &id2,
-                &title2,
-                &root,
-                &fingerprint,
-                |p| {
-                    d.store(p.done, Ordering::Relaxed);
-                    t.store(p.total, Ordering::Relaxed);
-                },
-                &c,
-            )
+            let progress = |p: zircon_install::Progress| {
+                d.store(p.done, Ordering::Relaxed);
+                t.store(p.total, Ordering::Relaxed);
+            };
+            if mf.part.is_empty() {
+                return installs
+                    .install(&id2, &mf.title, &root, &fp, progress, &c)
+                    .map(|()| None);
+            }
+            let game = InParts {
+                id: &id2,
+                manifest: &mf,
+                platform,
+                exec: &exec,
+                disc: &root,
+                fingerprint: &fp,
+            };
+            installs.install_parts(&game, progress, &c)
         });
         self.installing = Some(Installing {
             medium: m.clone(),
@@ -2938,11 +3003,102 @@ impl Console {
             done,
             total,
             task,
+            fingerprint,
+            discs: manifest.disc.map_or(1, |d| d[1]),
         });
     }
 
+    /// A game disc is starting: is it what the home screen asks for? Another build of that game
+    /// isn't (`Err`: what to tell the player); another game ends the asking. A disc of a set that
+    /// is partly installed has the console ask for the rest, also when this one is pulled.
+    fn check_wanted(
+        &mut self,
+        m: &Medium,
+        manifest: &GameManifest,
+        plan: &zircon_launch::Plan,
+        fingerprint: &str,
+    ) -> Result<(), String> {
+        let id = manifest.id.save_folder();
+        if let Some(w) = &self.wanted
+            && w.id == id
+            && w.fingerprint != fingerprint
+        {
+            return Err(format!(
+                "This disc belongs to another version of {}. Insert disc {} of the one \
+                 that is being installed.",
+                w.title, w.number
+            ));
+        }
+        let game = InParts {
+            id: &id,
+            manifest,
+            platform: plan.platform,
+            exec: &plan.program.exec,
+            disc: &m.root,
+            fingerprint,
+        };
+        self.wanted = self.installs().wants_disc(&game).map(|number| Wanted {
+            id: id.clone(),
+            title: manifest.title.clone(),
+            fingerprint: fingerprint.into(),
+            number,
+            total: manifest.disc.map_or(1, |d| d[1]),
+        });
+        Ok(())
+    }
+
+    /// What the home screen shows while it asks for a disc, with the pictures of the set's first
+    /// disc (kept with what is installed).
+    fn wanted_info(&self) -> Option<InsertedDisc> {
+        let w = self.wanted.as_ref()?;
+        let a = disc_art(&self.installs().unfinished_dir(&w.id));
+        Some(InsertedDisc {
+            title: w.title.clone(),
+            art: a.art,
+            label: a.label,
+            backdrop: a.backdrop,
+            wanted: Some([w.number, w.total]),
+        })
+    }
+
+    /// The home screen's B while it asks for a disc.
+    async fn not_now(&mut self) {
+        if self.game.is_none() && self.installing.is_none() && self.wanted.take().is_some() {
+            self.send(self.insert_screen()).await;
+        }
+    }
+
+    /// This disc's parts are in and the set needs disc `number`: it starts if it is in another
+    /// drive already, otherwise the home screen asks for it.
+    async fn next_disc(&mut self, i: Installing, number: u32) {
+        let in_drive = self.cartridges.iter().find(|m| {
+            m.key != i.medium.key
+                && matches!(&m.kind, MediumKind::Game(Ok(g))
+                    if g.id.save_folder() == i.id && g.disc_number() == number)
+        });
+        let next = in_drive.cloned();
+        // The same disc is asked for as before: say what became of this one, or the screen would
+        // come back without a word.
+        let same = self.wanted.as_ref().is_some_and(|w| w.number == number);
+        self.wanted = Some(Wanted {
+            id: i.id,
+            title: i.title,
+            fingerprint: i.fingerprint,
+            number,
+            total: i.discs,
+        });
+        if let Some(m) = next {
+            return Box::pin(self.start(m)).await;
+        }
+        self.send(self.insert_screen()).await;
+        if same && let MediumKind::Game(Ok(g)) = &i.medium.kind {
+            let message = format!("Disc {} is installed", g.disc_number());
+            self.send(Ui::Info { message }).await;
+        }
+    }
+
     /// Shows the install's progress, and goes on when it ends: the game starts, or the install
-    /// failed and the reason is shown (nothing of it is kept).
+    /// failed and the reason is shown (a set keeps the parts it had), or its next disc is asked for.
     async fn install_tick(&mut self) {
         let Some(i) = &self.installing else { return };
         if !i.task.is_finished() {
@@ -2954,9 +3110,13 @@ impl Console {
             self.send(Ui::Installing { title, done, total }).await;
             return;
         }
-        let i = self.installing.take().expect("installing");
-        match i.task.await {
-            Ok(Ok(())) => self.start(i.medium).await,
+        let mut i = self.installing.take().expect("installing");
+        match (&mut i.task).await {
+            Ok(Ok(None)) => {
+                self.wanted = None;
+                self.start(i.medium).await
+            }
+            Ok(Ok(Some(number))) => self.next_disc(i, number).await,
             Ok(Err(InstallError::Cancelled)) => {}
             Ok(Err(e)) => {
                 self.send(Ui::Log {
@@ -2969,10 +3129,15 @@ impl Console {
                          Delete a game in Settings > Storage."
                             .to_string()
                     }
-                    InstallError::Read { .. } => {
+                    InstallError::Read { .. } | InstallError::Unpack { .. } => {
                         "This disc can't be read all the way (it may be dirty or damaged), \
                          so the game couldn't be installed."
                             .to_string()
+                    }
+                    InstallError::Broken { .. } => {
+                        // Nothing of it was kept.
+                        self.wanted = None;
+                        "This disc was made wrongly, so the game couldn't be installed.".to_string()
                     }
                     _ => "The game couldn't be installed.".to_string(),
                 };
@@ -3000,6 +3165,7 @@ impl Console {
             match self.installs().delete(id) {
                 Ok(()) => {
                     self.remove_game_files(id);
+                    self.wanted = self.wanted.take().filter(|w| w.id != id);
                     self.send(Ui::Info {
                         message: "Deleted. Its disc installs it again".into(),
                     })
@@ -3806,6 +3972,107 @@ mod disc_tests {
         };
         assert!(installs.is_empty());
     }
+
+    /// Disc `n` of a two-disc game, as it is in the drive.
+    fn set_disc(dir: &Path, n: u32, version: &str) -> Medium {
+        let root = dir.join(format!("set{n}{version}"));
+        let write = |p: &str, text: &str| {
+            let p = root.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        let script = "#!/bin/sh\nsleep 30\n";
+        match n {
+            1 => write("parts/data/data.bin", "12345"),
+            _ => write("parts/linux/run.sh", script),
+        }
+        let manifest = format!(
+            "{HEAD}version = \"{version}\"\ndisc = [{n}, 2]\n{LINUX}\
+             [[part]]\npath = \"parts/data\"\nsize = 5\ndisc = 1\n\
+             [[part]]\npath = \"parts/linux\"\nsize = {}\ndisc = 2\n",
+            script.len()
+        );
+        let MediaEvent::Inserted(m) = game_disc(&root, &manifest, &[]) else {
+            unreachable!()
+        };
+        m
+    }
+
+    /// The next state that isn't the start or the progress of an install.
+    async fn settled(r: &mut Running) -> Ui {
+        loop {
+            match next(r).await {
+                Ui::Loading { .. } | Ui::Installing { .. } | Ui::CoreOutput { .. } => {}
+                u => return u,
+            }
+        }
+    }
+
+    fn wanted(u: Ui) -> Option<[u32; 2]> {
+        match u {
+            Ui::InsertScreen { disc, .. } => disc.and_then(|d| d.wanted),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_set_asks_for_its_next_disc_and_then_plays_from_any() {
+        let mut r = start();
+        assert_eq!(wanted(next(&mut r).await), None);
+        let dir = r._dir.path().to_path_buf();
+        let (one, two) = (set_disc(&dir, 1, "a"), set_disc(&dir, 2, "a"));
+        let other = set_disc(&dir, 2, "b");
+        let insert = |m: &Medium| MediaEvent::Inserted(m.clone());
+        let remove = |m: &Medium| MediaEvent::Removed { key: m.key.clone() };
+
+        r.media.send(insert(&one)).await.unwrap();
+        assert_eq!(wanted(settled(&mut r).await), Some([2, 2]));
+        r.media.send(remove(&one)).await.unwrap();
+        assert_eq!(
+            wanted(settled(&mut r).await),
+            Some([2, 2]),
+            "still asked for"
+        );
+        // A disc of another build is refused, and the right one is still asked for.
+        r.media.send(insert(&other)).await.unwrap();
+        let Ui::Problem { message } = settled(&mut r).await else {
+            panic!("another build is refused")
+        };
+        assert!(message.contains("another version"), "{message}");
+        r.media.send(remove(&other)).await.unwrap();
+        assert_eq!(wanted(settled(&mut r).await), Some([2, 2]));
+        // Not now: the plain home screen. The disc goes on where the install was.
+        r._input.send(Input::NotNow).await.unwrap();
+        assert_eq!(wanted(settled(&mut r).await), None);
+        r.media.send(insert(&two)).await.unwrap();
+        assert!(matches!(settled(&mut r).await, Ui::Playing { .. }));
+        r.media.send(remove(&two)).await.unwrap();
+        while !matches!(next(&mut r).await, Ui::InsertScreen { .. }) {}
+
+        // Either disc starts it now.
+        r.media.send(insert(&one)).await.unwrap();
+        loop {
+            match next(&mut r).await {
+                Ui::Playing { .. } => break,
+                Ui::Installing { .. } => panic!("installed again"),
+                _ => {}
+            }
+        }
+    }
+
+    /// Two drives: the next disc is already in, so nothing is asked.
+    #[tokio::test]
+    async fn the_next_disc_in_another_drive_goes_on_by_itself() {
+        let mut r = start();
+        assert_eq!(wanted(next(&mut r).await), None);
+        let dir = r._dir.path().to_path_buf();
+        let (one, mut two) = (set_disc(&dir, 1, "a"), set_disc(&dir, 2, "a"));
+        two.key = "/org/freedesktop/UDisks2/block_devices/sr1".into();
+        r.media.send(MediaEvent::Inserted(one)).await.unwrap();
+        r.media.send(MediaEvent::Inserted(two)).await.unwrap();
+        assert!(matches!(settled(&mut r).await, Ui::Playing { .. }));
+    }
+
     // ---- Settings > Display ----
 
     fn mode(width: u32, height: u32, hz: u32) -> display::Mode {

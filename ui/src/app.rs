@@ -1247,6 +1247,7 @@ impl App {
                         art: d.art.map(PathBuf::from),
                         label: d.label.map(PathBuf::from),
                         backdrop: d.backdrop.map(PathBuf::from),
+                        wanted: d.wanted,
                     });
                     self.ctx.problem.clear();
                     if self.base != Some(Screen::Insert) {

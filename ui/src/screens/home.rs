@@ -24,6 +24,7 @@ fn ms_since(now: Instant, at: Instant) -> f32 {
 /// The home screen: waits for a game or disc (the gem and "Insert Disc"), or, when one is still in
 /// the drive (it quit, or Settings says to wait at start-up), shows its label and title: A plays
 /// it, and the disc spins up and drops into its slot (the loading screen carries on from there).
+/// A game on several discs that still needs one has its title here too, with the disc to insert.
 /// Start opens the Start menu (Settings, Save manager, Controllers, Restart / Power off, or Exit
 /// outside the appliance).
 /// Frames left that draw the closed Start menu invisibly (see `Insert::view`).
@@ -84,6 +85,11 @@ impl Insert {
         }
     }
 
+    /// The disc the home screen asks for: `[n, total]` of a partly installed game.
+    fn wanted(c: &Ctx) -> Option<[u32; 2]> {
+        Self::disc(c).and_then(|d| d.wanted)
+    }
+
     fn rows(c: &Ctx) -> Vec<Entry> {
         let pads = c.pad_count();
         vec![
@@ -139,12 +145,17 @@ impl Insert {
         } else {
             names.push("Home".into());
         }
+        let asks = Self::wanted(c).map_or(String::new(), |[n, _]| format!("(asks for disc {n})"));
         let cur = if self.menu_open {
             names.get(self.current).cloned().unwrap_or_default()
         } else {
             "Home".to_string()
         };
-        format!("{}{}", cur, if self.starting { "(starting)" } else { "" })
+        format!(
+            "{}{}{asks}",
+            cur,
+            if self.starting { "(starting)" } else { "" }
+        )
     }
 
     /// Whether anything on the home screen is moving (the disc spinning, a fade).
@@ -201,6 +212,10 @@ impl Insert {
                 self.current = 0;
                 self.menu_fade
                     .set_with(1.0, now, crate::motion::PANE_IN_MS, Ease::OutCubic);
+            } else if Self::wanted(c).is_some() {
+                if action == "back" {
+                    act(out, "not-now", "");
+                }
             } else if action == "accept" && Self::disc(c).is_some() {
                 memory.start_at = Some(now);
                 self.starting = true;
@@ -392,7 +407,10 @@ impl Insert {
                     art,
                     title: &d.title,
                     rise: (1.0 - pane_p) * ARRIVE_RISE * u,
-                    under: Under::Play(if self.starting { 1.0 - go } else { 1.0 }),
+                    under: match d.wanted {
+                        Some([n, total]) => Under::Ask(format!("Insert disc {n} of {total}")),
+                        None => Under::Play(if self.starting { 1.0 - go } else { 1.0 }),
+                    },
                     over,
                 };
                 l.push(disc_pane(&hcx, &info));
@@ -401,7 +419,15 @@ impl Insert {
                     let pcx = Cx { look: pl, ..*cx };
                     l.push(at_top_center(
                         cx.h - 96.0 * u - 64.0 * u,
-                        hint_pill(&pcx, &[("\u{2261}", "Menu")], over),
+                        hint_pill(
+                            &pcx,
+                            if d.wanted.is_some() {
+                                &[("B", "Not now"), ("\u{2261}", "Menu")]
+                            } else {
+                                &[("\u{2261}", "Menu")]
+                            },
+                            over,
+                        ),
                     ));
                 }
             }
@@ -501,6 +527,8 @@ enum Under {
     Play(f32),
     /// One quiet line ("Loading").
     Line(String),
+    /// What the player has to do ("Insert disc 2 of 3"), with a quiet line about it under it.
+    Ask(String),
     /// The install meter (0..1), its "Installing  \u{b7}  22%" line and the amounts under it.
     Install {
         frac: f32,
@@ -736,6 +764,18 @@ fn disc_pane<'a>(cx: &Cx, d: &DiscPane<'_>) -> El<'a> {
                 cx,
                 under_y + 70.0 * u,
                 txt(line.clone(), 31.0 * u, t.text_soft),
+            ));
+        }
+        Under::Ask(line) => {
+            l.push(centred_at(
+                cx,
+                under_y + 62.0 * u,
+                txt_w(line.clone(), 44.0 * u, t.text, Weight::Semi),
+            ));
+            l.push(centred_at(
+                cx,
+                under_y + 130.0 * u,
+                txt("The install goes on when it is in", 28.0 * u, t.text_soft),
             ));
         }
         Under::Install {

@@ -3,12 +3,13 @@
 //! game from there at once. An install is marked complete only when every file is in, with a
 //! fingerprint of the disc it came from: the manifest's bytes plus every `game/` path and size.
 //! A disc with another fingerprint is installed again; a failed or cancelled install leaves
-//! nothing behind.
+//! nothing behind. A game laid out in parts has its own way in ([`InParts`]).
 //!
 //! [`Overlay`] is the writable layer a Windows game's folder gets (its changes ride the save).
 //! Nothing here knows about the console: it gets folders and ids.
 
 mod overlay;
+mod parts;
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -17,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use overlay::Overlay;
+pub use parts::{InParts, parts_fingerprint};
 use serde::{Deserialize, Serialize};
 
 /// Test hook (`ZIRCON_TEST_DISC_MBPS=<n>`): reads from a disc are slowed to n MB/s to stand in
@@ -44,6 +46,8 @@ pub struct Installed {
     pub id: String,
     pub title: String,
     pub bytes: u64,
+    /// Not so: a set that still needs a disc.
+    pub complete: bool,
 }
 
 /// How far an install is.
@@ -61,6 +65,10 @@ pub enum InstallError {
     Read { path: String, source: io::Error },
     #[error("can't write {path}: {source}")]
     Write { path: String, source: io::Error },
+    #[error("can't unpack {path} from the disc: {why}")]
+    Unpack { path: String, why: String },
+    #[error("the disc's game is put together wrongly: {what}")]
+    Broken { what: String },
     #[error("the disc was removed")]
     Cancelled,
 }
@@ -92,20 +100,32 @@ impl Installs {
         self.mark(id).is_some_and(|m| m.fingerprint == fingerprint)
     }
 
-    /// Every complete install, by title.
+    /// Every install, by title: the complete ones, and sets that still need a disc. A new build
+    /// of an installed set that isn't complete yet counts with the old one.
     pub fn list(&self) -> Vec<Installed> {
         let Ok(entries) = fs::read_dir(&self.root) else {
             return Vec::new();
         };
+        let suffix = format!(".{PARTIAL}");
         let mut out: Vec<Installed> = entries
             .flatten()
             .filter_map(|e| {
-                let id = e.file_name().to_str()?.to_string();
-                let m = self.mark(&id)?;
+                let name = e.file_name().to_str()?.to_string();
+                if let Some(id) = name.strip_suffix(&suffix) {
+                    let s = self.state(id).filter(|_| self.mark(id).is_none())?;
+                    return Some(Installed {
+                        id: id.into(),
+                        title: s.title,
+                        bytes: s.bytes,
+                        complete: false,
+                    });
+                }
+                let m = self.mark(&name)?;
                 Some(Installed {
-                    id,
+                    bytes: m.bytes + self.state(&name).map_or(0, |s| s.bytes),
+                    id: name,
                     title: m.title,
-                    bytes: m.bytes,
+                    complete: true,
                 })
             })
             .collect();
@@ -123,10 +143,7 @@ impl Installs {
             ));
         }
         for dir in [self.root.join(id), self.partial(id)] {
-            match fs::remove_dir_all(dir) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                _ => {}
-            }
+            remove_tree(&dir)?;
         }
         Ok(())
     }
@@ -135,17 +152,18 @@ impl Installs {
         self.root.join(format!("{id}.{PARTIAL}"))
     }
 
-    /// Removes installs cut short by a crash or a power cut.
+    /// Removes installs cut short by a crash or a power cut. A set that has parts of its game in
+    /// is kept: it goes on when one of its discs is inserted.
     pub fn sweep_partials(&self) {
         let Ok(entries) = fs::read_dir(&self.root) else {
             return;
         };
         for e in entries.flatten() {
-            if e.file_name()
-                .to_string_lossy()
-                .ends_with(&format!(".{PARTIAL}"))
+            let name = e.file_name().to_string_lossy().into_owned();
+            if let Some(id) = name.strip_suffix(&format!(".{PARTIAL}"))
+                && self.state(id).is_none()
             {
-                let _ = fs::remove_dir_all(e.path());
+                let _ = remove_tree(&e.path());
             }
         }
     }
@@ -160,70 +178,92 @@ impl Installs {
         title: &str,
         disc: &Path,
         fingerprint: &str,
-        mut progress: impl FnMut(Progress),
+        progress: impl FnMut(Progress),
         cancel: &AtomicBool,
     ) -> Result<(), InstallError> {
         let files = list_game(&disc.join(GAME))
             .map_err(|(path, source)| InstallError::Read { path, source })?;
         let total: u64 = files.iter().map(|f| f.size).sum();
-        let write_err = |dir: &Path| {
-            let path = dir.display().to_string();
-            move |source| InstallError::Write { path, source }
-        };
         fs::create_dir_all(&self.root).map_err(write_err(&self.root))?;
         let need = total.saturating_add(KEEP_FREE);
         if free_bytes(&self.root).is_some_and(|free| free < need) {
             return Err(InstallError::NoRoom { need });
         }
         let partial = self.partial(id);
-        let _ = fs::remove_dir_all(&partial);
-        let result = (|| {
-            let game = partial.join(GAME);
-            fs::create_dir_all(&game).map_err(write_err(&game))?;
-            let mut done = 0;
-            progress(Progress { done, total });
-            for f in &files {
-                let to = game.join(&f.path);
-                if f.dir {
-                    fs::create_dir_all(&to).map_err(write_err(&to))?;
-                    continue;
-                }
-                copy_file(
-                    &disc.join(GAME).join(&f.path),
-                    &to,
-                    f,
-                    &mut done,
-                    total,
-                    &mut progress,
-                    cancel,
-                )?;
-            }
-            let mark = Mark {
-                title: title.into(),
-                fingerprint: fingerprint.into(),
-                bytes: total,
-            };
-            let mark_path = partial.join(MARK);
-            fs::write(&mark_path, toml::to_string(&mark).expect("mark serializes"))
-                .map_err(write_err(&mark_path))?;
-            File::open(&partial).and_then(|d| d.sync_all()).ok();
-            Ok(())
-        })();
-        if let Err(e) = result {
+        remove_tree(&partial).map_err(write_err(&partial))?;
+        let game = partial.join(GAME);
+        let result = copy_files(&disc.join(GAME), &game, &files, total, progress, cancel)
+            .and_then(|()| self.complete(id, title, fingerprint, total));
+        if result.is_err() {
             let _ = fs::remove_dir_all(&partial);
-            return Err(e);
         }
-        // The new copy is complete: it replaces the old one.
+        result
+    }
+
+    /// Every file is in `<id>.partial`: it is marked complete and takes the place of an earlier
+    /// install.
+    fn complete(
+        &self,
+        id: &str,
+        title: &str,
+        fingerprint: &str,
+        bytes: u64,
+    ) -> Result<(), InstallError> {
+        let partial = self.partial(id);
+        let mark = Mark {
+            title: title.into(),
+            fingerprint: fingerprint.into(),
+            bytes,
+        };
+        let mark_path = partial.join(MARK);
+        fs::write(&mark_path, toml::to_string(&mark).expect("mark serializes"))
+            .map_err(write_err(&mark_path))?;
+        File::open(&partial).and_then(|d| d.sync_all()).ok();
         let dest = self.root.join(id);
         let _ = fs::remove_dir_all(&dest);
-        fs::rename(&partial, &dest).map_err(|source| {
-            let _ = fs::remove_dir_all(&partial);
-            InstallError::Write {
-                path: dest.display().to_string(),
-                source,
-            }
-        })
+        fs::rename(&partial, &dest).map_err(write_err(&dest))
     }
+}
+
+/// What turns a failed write to `path` into an [`InstallError`].
+fn write_err(path: &Path) -> impl Fn(io::Error) -> InstallError + use<> {
+    let path = path.display().to_string();
+    move |source| InstallError::Write {
+        path: path.clone(),
+        source,
+    }
+}
+
+/// Removes a folder and everything in it; that it isn't there is fine.
+fn remove_tree(dir: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Copies `files` (listed from `from`) to the folder `to`.
+fn copy_files(
+    from: &Path,
+    to: &Path,
+    files: &[Entry],
+    total: u64,
+    mut progress: impl FnMut(Progress),
+    cancel: &AtomicBool,
+) -> Result<(), InstallError> {
+    fs::create_dir_all(to).map_err(write_err(to))?;
+    let mut done = 0;
+    progress(Progress { done, total });
+    for f in files {
+        let dst = to.join(&f.path);
+        if f.dir {
+            fs::create_dir_all(&dst).map_err(write_err(&dst))?;
+            continue;
+        }
+        let src = from.join(&f.path);
+        copy_file(&src, &dst, f, &mut done, total, &mut progress, cancel)?;
+    }
+    Ok(())
 }
 
 /// Makes `exec` (relative to `game_dir`) executable: discs carry no permission bits.
@@ -283,13 +323,21 @@ pub fn fingerprint(disc: &Path) -> io::Result<String> {
     let manifest = fs::read(disc.join(novadisc_media::manifest::GAME_MANIFEST))?;
     h.update(&(manifest.len() as u64).to_le_bytes());
     h.update(&manifest);
-    let files = list_game(&disc.join(GAME)).map_err(|(_, e)| e)?;
+    hash_files(&mut h, &list_game(&disc.join(GAME)).map_err(|(_, e)| e)?);
+    Ok(h.finalize().to_hex().to_string())
+}
+
+fn hash_files(h: &mut blake3::Hasher, files: &[Entry]) {
     for f in files {
         h.update(f.path.as_bytes());
         h.update(&[0, f.dir as u8]);
         h.update(&f.size.to_le_bytes());
     }
-    Ok(h.finalize().to_hex().to_string())
+}
+
+/// Discs carry no permission bits: what starts like a program gets them back.
+fn is_program(head: &[u8]) -> bool {
+    head.starts_with(b"\x7fELF") || head.starts_with(b"#!")
 }
 
 fn copy_file(
@@ -316,7 +364,6 @@ fn copy_file(
     let mut dst = File::create(to).map_err(write)?;
     let mut buf = vec![0u8; 1 << 20];
     let mut copied = 0;
-    // Discs carry no permission bits: programs (ELF files, `#!` scripts) get them back.
     let mut program = false;
     while copied < f.size {
         if cancel.load(Ordering::Relaxed) {
@@ -331,7 +378,7 @@ fn copy_file(
             )));
         }
         if copied == 0 {
-            program = buf[..n].starts_with(b"\x7fELF") || buf[..n].starts_with(b"#!");
+            program = is_program(&buf[..n]);
         }
         dst.write_all(&buf[..n]).map_err(write)?;
         copied += n as u64;
@@ -403,7 +450,8 @@ mod tests {
             vec![Installed {
                 id: "id1".into(),
                 title: "A Game".into(),
-                bytes: 15
+                bytes: 15,
+                complete: true,
             }]
         );
         make_executable(&installs.game_dir("id1"), "run.sh").unwrap();

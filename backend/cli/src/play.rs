@@ -154,6 +154,7 @@ pub async fn play(a: PlayArgs) -> Result<bool> {
             "resume" => Input::Resume,
             "reset" => Input::Reset,
             "quit" => Input::Quit,
+            "not-now" => Input::NotNow,
             "internal" => Input::SaveToInternal,
             "saves" => Input::OpenSaveManager,
             "settings" => Input::OpenSettings,
@@ -242,6 +243,15 @@ fn card(c: &CardStatus) -> String {
 /// One line per UI state; the exit test greps these.
 fn describe(u: &Ui) -> String {
     match u {
+        Ui::InsertScreen {
+            disc:
+                Some(zircon_console::InsertedDisc {
+                    title,
+                    wanted: Some([n, total]),
+                    ..
+                }),
+            ..
+        } => format!("INSERT DISC {n} of {total}: {title}"),
         Ui::InsertScreen { card: c, .. } => {
             format!("INSERT SCREEN: Insert a game or disc [{}]", card(c))
         }

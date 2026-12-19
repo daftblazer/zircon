@@ -136,7 +136,20 @@ reburn, a patched disc of the same game) installs again over the old one.
   complete.
 - Programs (ELF files, `#!` scripts) get their executable bit back: discs carry none. Other files
   are plain read/write.
-- Room: the install is refused ("not enough room") unless 2 GiB stay free after it.
+- A game in **parts** ("Parts" in disc-format.md) is put together in `<id>.partial`: each part the
+  chosen platform needs is copied, or unpacked with `unsquashfs`, into a folder of its own, checked
+  (only files and folders, no more bytes than its `size`) and then moved into the game. A build
+  that can't work (a file in two parts, no program) is discarded whole.
+- A **set** of discs goes in in any order. When a disc's parts are in, the home screen asks for the
+  lowest disc still missing (a disc already in another drive goes on by itself). `set.toml` in
+  `<id>.partial` says which parts are in: a pulled disc, "Not now" (B) and a restart cost only the
+  part that was being copied, and inserting any disc of the set goes on from there. While a disc is
+  asked for, one of the same game with another manifest is refused; otherwise it starts over.
+  Storage lists an unfinished set too, and can delete it.
+- The fingerprint of a game in parts is a hash of its manifest without `disc`, plus the platform,
+  so any disc of the set starts it. A game on one disc also counts its parts' files.
+- Room: the install is refused ("not enough room") unless 2 GiB stay free after it (for a
+  set: after all of it).
 - Settings > System > Storage lists the installs (title, size) and deletes one after a confirmation. A
   game being played can't be deleted. The disc installs it again.
 - The disc stays the only way in: an installed game doesn't start without its disc.

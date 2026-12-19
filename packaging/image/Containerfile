@@ -44,7 +44,7 @@ RUN dnf -y install \
 # The session compositor and its GPU stack, the UI's windowing libraries (iced loads Wayland, X11
 # and xkb at run time), libmpv and ffmpeg for the video player, the libraries games and Wine load
 # from the system (SDL, X11, sound, TLS, USB: games bring everything else themselves),
-# drives and cards, sound, controllers (udev rules, Bluetooth), fonts, growing
+# drives and cards, unpacking packed games (unsquashfs), sound, controllers (udev rules, Bluetooth), fonts, growing
 # the root partition on first boot, Wi-Fi for the optional network, sshd for remote debugging (off
 # until a debug key is allowed).
 RUN set -eu; \
@@ -59,7 +59,7 @@ RUN set -eu; \
         SDL3 sdl2-compat mpv-libs ffmpeg-libs \
         libXext libXfixes libXrender libXcomposite libXinerama libXxf86vm mesa-libGL mesa-libEGL \
         alsa-lib pulseaudio-libs fontconfig freetype gnutls libusb1 dbus-libs \
-        udisks2 exfatprogs dosfstools fuse3 cloud-utils-growpart e2fsprogs btrfs-progs \
+        udisks2 exfatprogs dosfstools fuse3 squashfs-tools cloud-utils-growpart e2fsprogs btrfs-progs \
         pipewire pipewire-utils pipewire-alsa pipewire-pulseaudio wireplumber alsa-ucm alsa-sof-firmware rtkit \
         steam-devices bluez kernel-modules-extra upower NetworkManager-wifi \
         openssh-server \

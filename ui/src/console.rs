@@ -200,7 +200,7 @@ impl Handle {
 
 /// The console's `Input` for an action name (`menu` `resume` `reset` `quit` `internal` `saves`
 /// `settings` `card` (arg: index or "cancel") `copy`/`move`/`delete`/`restore` (arg: JSON)
-/// `language` `appearance` `accent` `startup-disc` `play-disc` `display` `display-apply` (arg: JSON
+/// `language` `appearance` `accent` `startup-disc` `play-disc` `not-now` `display` `display-apply` (arg: JSON
 /// {width, height, hz, vrr}; no size = Automatic) `display-keep` `display-revert` `sound`
 /// `volume` `channels` `updates` ...).
 pub fn input_for(name: &str, arg: &str) -> Option<Input> {
@@ -252,6 +252,7 @@ pub fn input_for(name: &str, arg: &str) -> Option<Input> {
         "accent" => Input::SetAccent(arg_s()),
         "startup-disc" => Input::SetStartupDisc(arg_s()),
         "play-disc" => Input::PlayDisc,
+        "not-now" => Input::NotNow,
         "language" => Input::SetLanguage(arg_s()),
         "first-boot-done" => Input::FirstBootDone,
         "install-to" => Input::InstallTo(arg_s()),

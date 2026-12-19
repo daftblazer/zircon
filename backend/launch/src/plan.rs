@@ -38,6 +38,8 @@ impl Program {
 #[derive(Debug, Clone)]
 pub struct Plan {
     pub program: Program,
+    /// The platform it is for: it decides which parts of the game are installed.
+    pub platform: Platform,
     /// Which entry of the manifest it is.
     pub index: usize,
 }
@@ -47,8 +49,6 @@ pub struct Plan {
 pub enum NothingRuns {
     /// No launch entry for this console; what the disc offers, in words ("Linux x86_64").
     Platform { offers: Vec<String> },
-    /// The game is laid out in parts, which the installer can't put together yet.
-    Parts,
 }
 
 impl std::fmt::Display for NothingRuns {
@@ -58,9 +58,6 @@ impl std::fmt::Display for NothingRuns {
                 f,
                 "This console can't run this disc. It offers: {}",
                 offers.join(", ")
-            ),
-            NothingRuns::Parts => f.write_str(
-                "This disc's game is packed or split in parts, which Zircon can't install yet",
             ),
         }
     }
@@ -80,9 +77,6 @@ pub fn describe(l: &Launch) -> String {
 /// `windows-x86_64` through Wine), one for its own platform (`linux-x86_64`) first, then the
 /// rest, each group in manifest order.
 pub fn choose(manifest: &GameManifest) -> Result<Plan, NothingRuns> {
-    if !manifest.part.is_empty() {
-        return Err(NothingRuns::Parts);
-    }
     let native = |l: &&Launch| l.platform == Platform::LinuxX86_64;
     let entries = manifest.launch.iter().enumerate();
     let order = entries.clone().filter(|(_, l)| native(l));
@@ -91,6 +85,7 @@ pub fn choose(manifest: &GameManifest) -> Result<Plan, NothingRuns> {
         if l.platform != Platform::LinuxAarch64 {
             return Ok(Plan {
                 program: Program::from_launch(l),
+                platform: l.platform,
                 index,
             });
         }
@@ -114,19 +109,6 @@ mod tests {
     const LINUX: &str = "[[launch]]\nplatform = \"linux-x86_64\"\nexec = \"g\"\nprotocol = 0\n";
     const WINDOWS: &str = "[[launch]]\nplatform = \"windows-x86_64\"\nexec = \"g.exe\"\n";
     const AARCH64: &str = "[[launch]]\nplatform = \"linux-aarch64\"\nexec = \"g\"\n";
-
-    #[test]
-    fn a_game_in_parts_is_refused_until_it_can_be_installed() {
-        let mut m = manifest("[[launch]]\nplatform = \"linux-x86_64\"\nexec = \"g\"\n");
-        assert!(choose(&m).is_ok());
-        m.part = toml::from_str::<std::collections::HashMap<String, Vec<_>>>(
-            "part = [{ path = \"game.squashfs\", size = 1 }]",
-        )
-        .unwrap()
-        .remove("part")
-        .unwrap();
-        assert_eq!(choose(&m).unwrap_err(), NothingRuns::Parts);
-    }
 
     #[test]
     fn takes_its_own_platform_first_then_manifest_order() {

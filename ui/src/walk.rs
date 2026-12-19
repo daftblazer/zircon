@@ -663,6 +663,7 @@ fn scenarios() -> Vec<Scenario> {
                             art: None,
                             label: Some(fx.data.join("walk-art/label.png").display().to_string()),
                             backdrop: None,
+                            wanted: None,
                         }),
                         look: look_of(fx),
                     }]
@@ -691,11 +692,56 @@ fn scenarios() -> Vec<Scenario> {
                             backdrop: Some(
                                 fx.data.join("walk-art/backdrop.png").display().to_string(),
                             ),
+                            wanted: None,
                         }),
                         look: look_of(fx),
                     }]
                 },
             )
+        },
+        // A game on several discs with the next one to insert, with its art and without.
+        Scenario {
+            wait_ms: 3000,
+            max_depth: 2,
+            ..s(
+                "nextdisc",
+                |fx| {
+                    first_boot_done(fx);
+                    fake_title_art(&fx.data.join("walk-art/title.png"));
+                    fake_backdrop(&fx.data.join("walk-art/backdrop.png"));
+                },
+                |fx| {
+                    vec![Ui::InsertScreen {
+                        card: CardStatus::None,
+                        disc: Some(InsertedDisc {
+                            title: "Walk Game".into(),
+                            art: Some(fx.data.join("walk-art/title.png").display().to_string()),
+                            label: None,
+                            backdrop: Some(
+                                fx.data.join("walk-art/backdrop.png").display().to_string(),
+                            ),
+                            wanted: Some([2, 3]),
+                        }),
+                        look: look_of(fx),
+                    }]
+                },
+            )
+        },
+        Scenario {
+            max_depth: 2,
+            ..s("nextdiscplain", first_boot_done, |fx| {
+                vec![Ui::InsertScreen {
+                    card: CardStatus::None,
+                    disc: Some(InsertedDisc {
+                        title: "Walk Game With A Longer Name".into(),
+                        art: None,
+                        label: None,
+                        backdrop: None,
+                        wanted: Some([2, 2]),
+                    }),
+                    look: look_of(fx),
+                }]
+            })
         },
         // An update address already set (nothing listens there): Settings > Updates' "Check for
         // updates" reports it and "Update address" forgets it.
@@ -1241,6 +1287,8 @@ impl Rules {
                 q(r"\|key (X|Y|F1)$"),
                 // The home screen with its Start menu closed: only Start does anything.
                 q(r"^insert#0:Home@.*\|key (Up|Down|Return|Esc)$"),
+                // The same while it asks for a set's next disc, but Back ("Not now") must work.
+                q(r"^insert#0:Home\(asks for disc [0-9]+\)@.*\|key (Up|Down|Return)$"),
                 // Left and Right only step a row's value; elsewhere they are not used, and a
                 // stepping row that stopped stepping would show in the sheet.
                 q(r"\|key (Left|Right)$"),

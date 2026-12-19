@@ -13,13 +13,15 @@ use zircon_console::{
     CardOption, CardStatus, DebugStatus, DriveInfo, InstallInfo, LanguageChoice, PlaceSaves,
 };
 
-/// A game or disc still in the drive on the home screen.
+/// A game or disc still in the drive on the home screen, or the one it asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Disc {
     pub title: String,
     pub art: Option<PathBuf>,
     pub label: Option<PathBuf>,
     pub backdrop: Option<PathBuf>,
+    /// Not in the drive: the disc `[n, total]` a partly installed game needs next.
+    pub wanted: Option<[u32; 2]>,
 }
 
 /// What Settings shows.
