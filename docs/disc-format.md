@@ -32,6 +32,9 @@ never writes to a disc; the only media it writes are memory cards.
 /extras/              optional: anything else (manuals, SHA256SUMS); Zircon ignores it
 ```
 
+A game that is packed, spans several discs or has builds for several platforms is laid out in
+parts instead of one `game/` folder ("Parts" below).
+
 - Only regular files and folders, all readable by everyone. No symlinks, devices, pipes or sockets.
 - The executable bit may be missing (exFAT has none): Zircon makes launch targets executable.
 - `game/` is the game as it runs on any PC: copy it to a folder and it starts like a DRM-free game.
@@ -71,6 +74,7 @@ exec = "Atelier_Ryza_2_DX.exe"
 | `version` | no | Free text, 1 to 64 characters. Changes whenever `game/` changes. Compared only for equal or not. |
 | `disc` | no | `[n, total]`: this disc of a set (same `id` on each). Default `[1, 1]`. |
 | `launch` | yes | One or more `[[launch]]` entries. |
+| `part` | no | `[[part]]` entries ("Parts" below). None: the game is the plain `game/` folder. |
 
 Unknown keys are ignored. Paths are relative, use `/`, and never contain `..` or start with `/`.
 A manifest Zircon can't use gets one clear message on screen, never a crash or a hang.
@@ -106,6 +110,74 @@ disc that needs its own copy of a DLL to win over Wine's sets
 run from `game/` alone, offline, as a DRM-free copy does; whatever it needs for that is part of
 the disc, put there when the disc is built (its disc kit says how). A disc never needs anything
 outside `game/`.
+
+### Parts
+
+Most discs need none of this: a game that fits its disc is a plain `game/` folder. Parts are for a
+game that is packed to fit, too big for one disc, or built for several platforms. Installing lays
+the parts it needs over each other in one folder, and that folder is the game: every path in
+`[[launch]]`, and every `game/` elsewhere in this file, means the installed folder.
+
+```toml
+novadisc = 1
+id = "gog:1234567890"
+title = "A Very Big Game"
+version = "1.2"
+disc = [1, 2]                           # the other disc says [2, 2]; the rest is the same
+
+[[launch]]
+platform = "linux-x86_64"
+exec = "bin/game"
+
+[[launch]]
+platform = "windows-x86_64"
+exec = "game.exe"
+
+[[part]]                                # the data, once, for every platform
+path = "parts/data.squashfs"            # packed
+size = 52100000000
+disc = 1
+
+[[part]]
+path = "parts/more-data.squashfs"
+size = 31000000000
+disc = 2
+
+[[part]]
+path = "parts/linux"                    # a plain folder
+size = 210000000
+disc = 2
+platforms = ["linux-x86_64"]
+
+[[part]]
+path = "parts/windows"
+size = 260000000
+disc = 2
+platforms = ["windows-x86_64"]
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `path` | yes | On its disc: `game` or `parts/<name>` for a folder, `game.squashfs` or `parts/<name>.squashfs` for a packed one. Each path once, at most 64 parts. |
+| `size` | yes | The bytes of its files once installed (sum of the file sizes). Zircon needs it for the room check and the progress bar before it has seen every disc. |
+| `disc` | in a set | The disc of the set that holds it. |
+| `platforms` | no | The platforms that need it (the names of `platform`). Left out: every platform. |
+
+- **Only what is needed is installed**: the parts without `platforms` and those naming the platform
+  of the chosen launch entry. Two parts that can be installed together never hold the same file.
+- **Packed parts** are SquashFS 4 files, zstd, blocks of at most 1 MiB, holding only regular files
+  and folders; the image's root is the installed folder. They are unpacked when the game is
+  installed, so a packed game runs exactly like a plain one. To make one:
+  `mksquashfs <folder> game.squashfs -comp zstd -Xcompression-level 19 -b 1M -all-root -no-xattrs`.
+- **Sets**: every disc has the same manifest except for `disc`, so any disc can go in first and
+  Zircon knows which others it still needs. The install is complete when every needed part is in;
+  a disc with none of them is never asked for. Discs whose manifests differ are not one set (a new
+  build of a set changes `version`). Afterwards any disc of the set starts the game.
+- A set without parts is the older kind: every disc holds a complete `game/` of its own.
+- One file can't be split over discs, so the largest file must fit on one disc once packed.
+- **Saves** are one per `id`, whatever the platform. A game whose builds can't read each other's
+  saves needs a `+variant` id and its own disc.
+- A part that names only platforms a player doesn't know is ignored, like such a launch entry.
 
 ### What goes to the card
 

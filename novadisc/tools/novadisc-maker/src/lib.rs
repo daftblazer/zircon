@@ -82,6 +82,7 @@ pub fn new_game(out: &Path, g: NewGame, mut note: impl FnMut(&str)) -> Result<Ga
         id: pick_game_id(g.id)?,
         title: g.title,
         version: g.version,
+        part: Vec::new(),
         skipped: Vec::new(),
         disc: g.disc,
         launch: g.launch,
@@ -398,6 +399,7 @@ pub fn check(root: &Path) -> Result<CheckReport> {
             r.title = m.title.clone();
             let mut problems = GameManifest::check_tree(root);
             problems.extend(GameManifest::check_art(root));
+            problems.extend(m.check_parts(root));
             r.ok = problems.is_empty();
             r.lines.extend(problems);
             for why in &m.skipped {
@@ -406,7 +408,7 @@ pub fn check(root: &Path) -> Result<CheckReport> {
                 ));
             }
             r.lines.push(format!(
-                "game disc \"{}\" ({}): {} launch {}, all present in game/",
+                "game disc \"{}\" ({}): {} launch {}, {}",
                 m.title,
                 m.id,
                 m.launch.len(),
@@ -414,6 +416,17 @@ pub fn check(root: &Path) -> Result<CheckReport> {
                     "entry"
                 } else {
                     "entries"
+                },
+                if m.part.is_empty() {
+                    "all present in game/".to_string()
+                } else {
+                    format!(
+                        "disc {} of {}, {} of {} parts on it",
+                        m.disc_number(),
+                        m.disc.map_or(1, |d| d[1]),
+                        m.parts_here().count(),
+                        m.part.len()
+                    )
                 }
             ));
         }

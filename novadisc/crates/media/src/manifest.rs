@@ -58,6 +58,42 @@ pub struct Launch {
     pub protocol: Option<u32>,
 }
 
+/// One piece of a game that isn't a single plain `game/` folder. See "Parts" in
+/// `docs/disc-format.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Part {
+    /// On its disc: `game` or `parts/<name>` (a folder), or the same with `.squashfs` (packed).
+    pub path: String,
+    /// The bytes of its files once installed.
+    pub size: u64,
+    /// The disc of the set that holds it; left out when there is one disc.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disc: Option<u32>,
+    /// The platforms that need it; empty = all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub platforms: Vec<Platform>,
+}
+
+impl Part {
+    pub fn is_packed(&self) -> bool {
+        self.path.ends_with(PACKED)
+    }
+
+    pub fn is_for(&self, platform: Platform) -> bool {
+        self.platforms.is_empty() || self.platforms.contains(&platform)
+    }
+
+    fn path_ok(&self) -> bool {
+        let p = self.path.strip_suffix(PACKED).unwrap_or(&self.path);
+        let name = p.strip_prefix("parts/");
+        p == "game" || name.is_some_and(|n| !n.contains('/') && is_safe_relative(n))
+    }
+}
+
+/// How a packed part's name ends.
+const PACKED: &str = ".squashfs";
+const MAX_PARTS: usize = 64;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameManifest {
     pub novadisc: i64,
@@ -70,6 +106,9 @@ pub struct GameManifest {
     pub disc: Option<[u32; 2]>,
     #[serde(default)]
     pub launch: Vec<Launch>,
+    /// Empty: the game is the plain `game/` folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub part: Vec<Part>,
     /// Launch entries this code skipped for an unknown platform or protocol, each as
     /// "platform \"x\"" (filled by [`GameManifest::parse`]; never written).
     #[serde(skip)]
@@ -213,6 +252,16 @@ impl GameManifest {
                 )));
             }
         }
+        // The same for parts: one that only platforms unknown here need is left out.
+        if let Some(toml::Value::Array(parts)) = table.get_mut("part") {
+            parts.retain_mut(|p| match p.get_mut("platforms") {
+                Some(toml::Value::Array(names)) if !names.is_empty() => {
+                    names.retain(|n| !n.is_str() || Platform::deserialize(n.clone()).is_ok());
+                    !names.is_empty()
+                }
+                _ => true,
+            });
+        }
         let mut m: GameManifest = table
             .try_into()
             .map_err(|e: toml::de::Error| invalid(e.message().to_string()))?;
@@ -271,11 +320,145 @@ impl GameManifest {
                 ));
             }
         }
+        self.validate_parts()
+    }
+
+    fn validate_parts(&self) -> Result<(), String> {
+        if self.part.is_empty() {
+            return Ok(());
+        }
+        if self.part.len() > MAX_PARTS {
+            return Err(format!("at most {MAX_PARTS} [[part]] entries"));
+        }
+        let total = self.disc.map_or(1, |d| d[1]);
+        let mut seen = std::collections::HashSet::new();
+        for p in &self.part {
+            let path = &p.path;
+            if !p.path_ok() {
+                return Err(format!(
+                    "part \"{path}\" must be game or parts/<name>, with {PACKED} when it is packed"
+                ));
+            }
+            if !seen.insert(path) {
+                return Err(format!("part \"{path}\" is listed twice"));
+            }
+            match p.disc {
+                None if total > 1 => {
+                    return Err(format!("part \"{path}\" doesn't say which disc holds it"));
+                }
+                Some(n) if n < 1 || n > total => {
+                    return Err(format!("part \"{path}\": there is no disc {n} of {total}"));
+                }
+                _ => {}
+            }
+        }
+        for l in &self.launch {
+            if !self.part.iter().any(|p| p.is_for(l.platform)) {
+                return Err(format!("no part holds the {} game", l.platform.as_str()));
+            }
+        }
         Ok(())
+    }
+
+    /// Which disc of its set this is.
+    pub fn disc_number(&self) -> u32 {
+        self.disc.map_or(1, |d| d[0])
+    }
+
+    /// The parts this very disc holds.
+    pub fn parts_here(&self) -> impl Iterator<Item = &Part> {
+        let n = self.disc_number();
+        self.part.iter().filter(move |p| p.disc.unwrap_or(1) == n)
+    }
+
+    /// Every part of this disc is there, and the launch files as far as this disc can show them:
+    /// a file may also be inside a packed part or on another disc.
+    fn check_part_targets(&self, root: &Path) -> Result<(), String> {
+        for p in self.parts_here() {
+            let at = root.join(&p.path);
+            if p.is_packed() {
+                check_squashfs(&at).map_err(|e| format!("part \"{}\": {e}", p.path))?;
+            } else if !at.is_dir() {
+                return Err(format!("the {}/ folder is missing", p.path));
+            }
+        }
+        for l in &self.launch {
+            let parts: Vec<_> = self.part.iter().filter(|p| p.is_for(l.platform)).collect();
+            let shown = |p: &&&Part| !p.is_packed() && p.disc.unwrap_or(1) == self.disc_number();
+            for file in [Some(&l.exec), l.registry.as_ref()].into_iter().flatten() {
+                let found = parts.iter().filter(shown).find_map(|p| {
+                    let dir = std::fs::canonicalize(root.join(&p.path)).ok()?;
+                    let real = std::fs::canonicalize(dir.join(file)).ok()?;
+                    Some((real.starts_with(&dir) && real.is_file(), real))
+                });
+                match found {
+                    Some((true, real)) if Some(file) == l.registry.as_ref() => {
+                        let bytes = std::fs::read(&real).map_err(|e| format!("{file}: {e}"))?;
+                        check_registry_file(&bytes).map_err(|e| format!("{file}: {e}"))?;
+                    }
+                    Some((true, _)) => {}
+                    Some((false, _)) => {
+                        return Err(format!("\"{file}\" is not a file inside its part"));
+                    }
+                    None if parts.iter().all(|p| shown(&p)) => {
+                        return Err(format!(
+                            "\"{file}\" is in no part for {}",
+                            l.platform.as_str()
+                        ));
+                    }
+                    None => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// What is wrong with the parts on this disc beyond what starting needs: a size that isn't
+    /// the files', or one file in two parts that are installed together. Reads whole folders.
+    pub fn check_parts(&self, root: &Path) -> Vec<String> {
+        fn walk(dir: &Path, rel: &Path, out: &mut std::collections::BTreeMap<String, u64>) {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let (path, rel) = (e.path(), rel.join(e.file_name()));
+                match e.metadata() {
+                    Ok(m) if m.is_dir() => walk(&path, &rel, out),
+                    Ok(m) => drop(out.insert(rel.to_string_lossy().into_owned(), m.len())),
+                    Err(_) => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let mut seen: Vec<(&Part, std::collections::BTreeMap<String, u64>)> = Vec::new();
+        for p in self.parts_here().filter(|p| !p.is_packed()) {
+            let mut files = Default::default();
+            walk(&root.join(&p.path), Path::new(""), &mut files);
+            let size: u64 = files.values().sum();
+            if size != p.size {
+                out.push(format!(
+                    "part \"{}\": size is {}, its files are {size} bytes",
+                    p.path, p.size
+                ));
+            }
+            for (other, theirs) in &seen {
+                let together = p.platforms.is_empty()
+                    || other.platforms.is_empty()
+                    || p.platforms.iter().any(|x| other.platforms.contains(x));
+                if together && let Some(f) = files.keys().find(|f| theirs.contains_key(*f)) {
+                    out.push(format!(
+                        "\"{f}\" is in both \"{}\" and \"{}\"",
+                        other.path, p.path
+                    ));
+                }
+            }
+            seen.push((p, files));
+        }
+        out
     }
 
     /// Every launch `exec` must be a file inside `game/` (a symlink may not lead out of it).
     pub fn check_launch_targets(&self, root: &Path) -> Result<(), String> {
+        if !self.part.is_empty() {
+            return self.check_part_targets(root);
+        }
         let game = root.join("game");
         if !game.is_dir() {
             return Err("the game/ folder is missing".into());
@@ -311,7 +494,14 @@ impl GameManifest {
     /// the standard doesn't define. See "Layout of a game disc".
     pub fn check_tree(root: &Path) -> Vec<String> {
         use std::os::unix::fs::PermissionsExt;
-        const ROOT: [&str; 4] = [GAME_MANIFEST, "game", "art", "extras"];
+        const ROOT: [&str; 6] = [
+            GAME_MANIFEST,
+            "game",
+            "game.squashfs",
+            "parts",
+            "art",
+            "extras",
+        ];
         const ART: [&str; 4] = ["title.png", "label.png", "icon.png", "backdrop.png"];
         let mut out = Vec::new();
         let names = |dir: &Path| -> Vec<String> {
@@ -385,6 +575,27 @@ impl GameManifest {
     pub fn to_toml(&self) -> String {
         toml::to_string(self).expect("manifest serializes")
     }
+}
+
+/// Whether the file is a SquashFS 4 image packed the way the format asks: zstd, blocks of at most 1 MiB.
+fn check_squashfs(file: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let mut b = [0u8; 32];
+    std::fs::File::open(file)
+        .and_then(|mut f| f.read_exact(&mut b))
+        .map_err(|e| format!("can't be read: {e}"))?;
+    let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let block = u32::from_le_bytes([b[12], b[13], b[14], b[15]]);
+    if &b[..4] != b"hsqs" || u16_at(28) != 4 {
+        return Err("not a SquashFS 4 file".into());
+    }
+    if u16_at(20) != 6 {
+        return Err("must be compressed with zstd".into());
+    }
+    if block > 1 << 20 {
+        return Err("its blocks are over 1 MiB".into());
+    }
+    Ok(())
 }
 
 /// What is wrong with the file at `file` as the art file `path` (one of the `ART_*` paths),
@@ -625,6 +836,99 @@ protocol = 0
         )
         .unwrap();
         assert_eq!(game_manifest(d.path()), Some(d.path().join(GAME_MANIFEST)));
+    }
+
+    const PARTS: &str = r#"novadisc = 1
+id = "steam:1"
+title = "Big"
+disc = [1, 2]
+[[launch]]
+platform = "linux-x86_64"
+exec = "bin/game"
+[[launch]]
+platform = "windows-x86_64"
+exec = "game.exe"
+[[part]]
+path = "parts/data"
+size = 4
+disc = 1
+[[part]]
+path = "parts/linux"
+size = 3
+disc = 1
+platforms = ["linux-x86_64", "linux-riscv64"]
+[[part]]
+path = "parts/future"
+size = 3
+disc = 1
+platforms = ["linux-riscv64"]
+[[part]]
+path = "parts/windows.squashfs"
+size = 9
+disc = 2
+platforms = ["windows-x86_64"]
+"#;
+
+    #[test]
+    fn parts_split_a_game_over_discs_and_platforms() {
+        let m = GameManifest::parse(PARTS).unwrap();
+        assert_eq!(
+            m.part.len(),
+            3,
+            "a part for an unknown platform is left out"
+        );
+        assert_eq!(m.parts_here().count(), 2);
+        assert!(m.part[0].is_for(Platform::WindowsX86_64));
+        assert!(!m.part[1].is_for(Platform::WindowsX86_64) && !m.part[1].is_packed());
+        assert!(m.part[2].is_packed());
+        assert_eq!(GameManifest::parse(&m.to_toml()).unwrap(), m);
+
+        let d = tempfile::tempdir().unwrap();
+        let write = |p: &str, b: &[u8]| {
+            let p = d.path().join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b).unwrap();
+        };
+        write("parts/data/big.pak", b"data");
+        std::fs::create_dir_all(d.path().join("parts/linux")).unwrap();
+        // The Linux program can only be on this disc, the Windows one is on the other.
+        let err = m.check_launch_targets(d.path()).unwrap_err();
+        assert!(err.contains("bin/game"), "{err}");
+        write("parts/linux/bin/game", b"elf");
+        m.check_launch_targets(d.path()).unwrap();
+        assert_eq!(m.check_parts(d.path()), Vec::<String>::new());
+        write("parts/linux/big.pak", b"x");
+        let p = m.check_parts(d.path()).join("\n");
+        assert!(p.contains("in both") && p.contains("size is 3"), "{p}");
+
+        // Disc 2 holds only a packed part.
+        let two = GameManifest::parse(&PARTS.replace("[1, 2]", "[2, 2]")).unwrap();
+        write("parts/windows.squashfs", &[0; 96]);
+        let err = two.check_launch_targets(d.path()).unwrap_err();
+        assert!(err.contains("not a SquashFS"), "{err}");
+        let mut sb = [0u8; 96];
+        sb[..4].copy_from_slice(b"hsqs");
+        sb[14] = 0x10; // 1 MiB blocks
+        sb[20] = 6; // zstd
+        sb[28] = 4;
+        write("parts/windows.squashfs", &sb);
+        two.check_launch_targets(d.path()).unwrap();
+    }
+
+    #[test]
+    fn parts_that_make_no_sense_are_refused() {
+        for (from, to, why) in [
+            ("parts/data", "../data", "must be game or parts/<name>"),
+            ("parts/data", "parts/a/b", "must be game or parts/<name>"),
+            ("parts/data", "parts/linux", "listed twice"),
+            ("size = 4\ndisc = 1", "size = 4", "which disc"),
+            ("size = 4\ndisc = 1", "size = 4\ndisc = 3", "no disc 3 of 2"),
+        ] {
+            match GameManifest::parse(&PARTS.replacen(from, to, 1)) {
+                Err(ManifestProblem::Invalid(e)) => assert!(e.contains(why), "{e}"),
+                other => panic!("{to}: {other:?}"),
+            }
+        }
     }
 
     #[test]
