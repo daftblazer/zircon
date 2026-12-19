@@ -1,0 +1,859 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Disc",
+  "description": "Root of `/NDISC/disc.json`.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "Optional JSON Schema reference for editor support. Ignored by players.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "canvas": {
+      "description": "Menu coordinate space; scaled to the screen.",
+      "$ref": "#/$defs/Canvas",
+      "default": {
+        "height": 1080,
+        "width": 1920
+      }
+    },
+    "first_play": {
+      "description": "Actions run when the disc is opened. Empty means show the top menu.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Action"
+      }
+    },
+    "groups": {
+      "description": "Sagas, seasons, etc. Used by the auto menu.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Group"
+      }
+    },
+    "id": {
+      "description": "Disc UUID. Player resume and watched state are keyed by this.",
+      "type": "string"
+    },
+    "main": {
+      "description": "Title played by \"skip to main content\". Required on every disc.",
+      "type": "string"
+    },
+    "ndu": {
+      "description": "Format version, e.g. \"0.1-dev\".",
+      "type": "string"
+    },
+    "popup": {
+      "description": "Overlay scene shown for \"pop-up menu\" during playback.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "profile": {
+      "description": "Codecs and features beyond the baseline, e.g. \"codec:hevc\".\nThe codec profile the disc keeps to (`\"NDV 1.0\"`), if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "requires": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "scenes": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Scene"
+      }
+    },
+    "theme": {
+      "$ref": "#/$defs/Theme",
+      "default": {}
+    },
+    "title": {
+      "description": "Human-readable disc title.",
+      "type": "string"
+    },
+    "titles": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Title"
+      }
+    },
+    "top_menu": {
+      "description": "Scene shown for \"top menu\". Absent means the player builds an auto menu.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tracks": {
+      "$ref": "#/$defs/Tracks",
+      "default": {}
+    },
+    "vars": {
+      "description": "String variables with their default values. `audio` and `subs` are\nbuilt in and drive track selection.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "ndu",
+    "id",
+    "title",
+    "titles",
+    "main"
+  ],
+  "$defs": {
+    "Action": {
+      "description": "One-key object naming the action.",
+      "oneOf": [
+        {
+          "description": "Play a title, optionally from a time in seconds.",
+          "type": "object",
+          "properties": {
+            "play": {
+              "$ref": "#/$defs/PlayAction"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "play"
+          ]
+        },
+        {
+          "description": "Resume the last interrupted title on this disc.",
+          "type": "object",
+          "properties": {
+            "resume": {
+              "$ref": "#/$defs/Empty"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "resume"
+          ]
+        },
+        {
+          "description": "Show a scene. A non-overlay scene stops playback.",
+          "type": "object",
+          "properties": {
+            "goto": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "goto"
+          ]
+        },
+        {
+          "description": "Set a variable.",
+          "type": "object",
+          "properties": {
+            "set": {
+              "$ref": "#/$defs/SetAction"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "set"
+          ]
+        },
+        {
+          "description": "Hide the pop-up menu and continue playback.",
+          "type": "object",
+          "properties": {
+            "close_popup": {
+              "$ref": "#/$defs/Empty"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "close_popup"
+          ]
+        },
+        {
+          "description": "Return to the previous scene.",
+          "type": "object",
+          "properties": {
+            "back": {
+              "$ref": "#/$defs/Empty"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "back"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "if": {
+              "$ref": "#/$defs/IfAction"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "if"
+          ]
+        }
+      ]
+    },
+    "Background": {
+      "oneOf": [
+        {
+          "description": "Still image relative to /NDISC.",
+          "type": "object",
+          "properties": {
+            "image": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "image"
+          ]
+        },
+        {
+          "description": "Looping Matroska file relative to /NDISC.",
+          "type": "object",
+          "properties": {
+            "video": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "video"
+          ]
+        }
+      ]
+    },
+    "Button": {
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Action"
+          }
+        },
+        "down": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Unique within the scene.",
+          "type": "string"
+        },
+        "images": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ButtonImages"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "label": {
+          "description": "Text drawn with the disc theme. Needed unless `images` is set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "left": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rect": {
+          "description": "[x, y, width, height] in canvas pixels.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "right": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "selected_if": {
+          "description": "Drawn in the \"active\" state when true (current choice, watched).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Condition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "up": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "visible_if": {
+          "description": "Hidden (and skipped by navigation) when false.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Condition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "rect"
+      ]
+    },
+    "ButtonImages": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "focus": {
+          "type": "string"
+        },
+        "normal": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "normal",
+        "focus"
+      ]
+    },
+    "Canvas": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height"
+      ]
+    },
+    "Condition": {
+      "description": "One-key object naming the test.",
+      "oneOf": [
+        {
+          "description": "[variable, value]: true when the variable equals the value.",
+          "type": "object",
+          "properties": {
+            "eq": {
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "eq"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/Condition"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "not"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "all"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "any"
+          ]
+        },
+        {
+          "description": "True/false: whether the player has a resume point for this disc.",
+          "type": "object",
+          "properties": {
+            "can_resume": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "can_resume"
+          ]
+        },
+        {
+          "description": "True when the given title has been watched.",
+          "type": "object",
+          "properties": {
+            "watched": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "watched"
+          ]
+        }
+      ]
+    },
+    "Empty": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "Group": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "titles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "titles"
+      ]
+    },
+    "IfAction": {
+      "type": "object",
+      "properties": {
+        "cond": {
+          "$ref": "#/$defs/Condition"
+        },
+        "else": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Action"
+          }
+        },
+        "then": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Action"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "cond",
+        "then"
+      ]
+    },
+    "PlayAction": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ]
+    },
+    "PlayItem": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Matroska file relative to /NDISC, e.g. \"STREAM/ep01.mkv\".",
+          "type": "string"
+        },
+        "in": {
+          "description": "Start time in seconds. Absent = start of file.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "out": {
+          "description": "End time in seconds. Absent = end of file.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file"
+      ]
+    },
+    "Scene": {
+      "type": "object",
+      "properties": {
+        "always_focus": {
+          "description": "Always open on `focus`, never on the remembered button.",
+          "type": "boolean"
+        },
+        "back": {
+          "description": "Actions for the Back / B button. Absent = do nothing.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Action"
+          }
+        },
+        "background": {
+          "description": "Absent on overlay scenes; video shows through.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Background"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "buttons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Button"
+          }
+        },
+        "fade_in": {
+          "description": "Seconds the scene's graphics take to fade in when it appears.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "fade_out": {
+          "description": "Seconds they take to fade out when it's left.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "focus": {
+          "description": "Button focused when the scene opens, unless the last button focused\n(in any scene) was in this one: then that one, as Blu-ray players do.",
+          "type": "string"
+        },
+        "intro": {
+          "description": "A clip played before the scene appears (path under /NDISC): once per\ninsert, or every time with `intro_every_time`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "intro_every_time": {
+          "type": "boolean"
+        },
+        "overlay": {
+          "description": "Drawn over playing video instead of replacing it (pop-up menus).",
+          "type": "boolean"
+        },
+        "timeout": {
+          "description": "Run when nothing is pressed for a while.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timeout"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "focus",
+        "buttons"
+      ]
+    },
+    "SetAction": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "var": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "var",
+        "value"
+      ]
+    },
+    "Theme": {
+      "description": "Styling for text buttons. Colors are \"#rrggbb\" or \"#rrggbbaa\".",
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "focus": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "font": {
+          "description": "Font file relative to /NDISC, e.g. \"FONT/Main.ttf\". Absent = player default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "TimelineEvent": {
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Action"
+          }
+        },
+        "at": {
+          "description": "Seconds from the start of the title (across playlist items).",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "actions"
+      ]
+    },
+    "Timeout": {
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Action"
+          }
+        },
+        "seconds": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "seconds",
+        "actions"
+      ]
+    },
+    "Title": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "description": "Actions fired at points on the title's timeline.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimelineEvent"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "number": {
+          "description": "Episode number, for display and sorting.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "on_end": {
+          "description": "Actions run when the title ends. Absent = return to the scene that\nstarted playback.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Action"
+          }
+        },
+        "playlist": {
+          "description": "Items played back to back, gaplessly.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlayItem"
+          }
+        },
+        "popup": {
+          "description": "The title's own pop-up scene (an overlay); absent = the disc's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "playlist"
+      ]
+    },
+    "TrackDef": {
+      "type": "object",
+      "properties": {
+        "forced": {
+          "description": "Also match the Matroska forced flag.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Value used in the `audio` / `subs` variables.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Display name.",
+          "type": "string"
+        },
+        "lang": {
+          "description": "ISO 639-2 language tag as stored in the Matroska track, e.g. \"jpn\".",
+          "type": "string"
+        },
+        "title": {
+          "description": "Also match a Matroska track whose name contains this (any case), e.g.\n\"Signs\" for signs & songs next to full subtitles in the same language.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "lang",
+        "label"
+      ]
+    },
+    "Tracks": {
+      "description": "Logical tracks, matched to Matroska tracks by language tag.",
+      "type": "object",
+      "properties": {
+        "audio": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TrackDef"
+          }
+        },
+        "subtitle": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TrackDef"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

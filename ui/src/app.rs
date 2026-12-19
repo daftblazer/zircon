@@ -2455,7 +2455,7 @@ mod tests {
         });
         let _ = a.apply_ui(Ui::ChooseCard {
             slot: 1,
-            purpose: opendisc_protocol::CardPurpose::Load,
+            purpose: novadisc_protocol::CardPurpose::Load,
             options: Vec::new(),
         });
         assert_eq!(a.displayed(), Screen::Picker);

@@ -2,7 +2,7 @@
 
 Zircon's own update drives and the package files they carry, format version **1** of the
 `.hpkg` file (the first "format 0" was an index repository and is gone, with no compatibility).
-This is not part of the OpenDisc standards: a game disc carries no updates (`/updates/` left the
+This is not part of the NovaDisc standards: a game disc carries no updates (`/updates/` left the
 standard on 2026-12-01), only a drive made for Zircon does. Installing from media (themes, and appliance system images) and from a network address is built; shell
 packages are not.
 

@@ -12,7 +12,7 @@ cargo build -q --release --bin zircon || exit 2
 . tests/discs.sh
 in_headless "$0" "$@"
 kit_init
-OD=$PWD/target/release/zircon
+ND=$PWD/target/release/zircon
 W=$(mktemp -d)
 LOG=$W/play.log
 fails=0
@@ -39,7 +39,7 @@ protocol_disc "$W/cart" "Power Test Cartridge" || exit 2
 CART_ID=$(disc_id "$W/cart")
 
 mkfifo "$W/in"
-SDL_VIDEODRIVER=dummy XDG_CACHE_HOME=$W/cache "$OD" play --media-dir "$W/media" \
+SDL_VIDEODRIVER=dummy XDG_CACHE_HOME=$W/cache "$ND" play --media-dir "$W/media" \
     --data-dir "$W/data" --quiet-game <"$W/in" >"$LOG" 2>&1 &
 PLAY=$!
 exec 3>"$W/in"

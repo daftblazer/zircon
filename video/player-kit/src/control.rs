@@ -6,7 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
-use opendisc_protocol::{Command, Event};
+use novadisc_protocol::{Command, Event};
 
 static CONTROL: OnceLock<Mutex<UnixStream>> = OnceLock::new();
 

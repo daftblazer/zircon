@@ -2,16 +2,16 @@
 //! The protocol, window, mpv and pads are the shared player kit's (`video/player-kit`).
 //!
 //! Started by the console with the core protocol's arguments (docs/core-protocol.md, Launch):
-//!     zircon-video --game-dir <ODISC> --save-dir <dir> --config <file> --control <socket>
+//!     zircon-video --game-dir <NDISC> --save-dir <dir> --config <file> --control <socket>
 //! Standalone, for development:
-//!     zircon-video [--windowed] [--script STEPS] <disc folder | ODISC folder | disc.json>
+//!     zircon-video [--windowed] [--script STEPS] <disc folder | NDISC folder | disc.json>
 
 mod app;
 mod video;
 
 use std::process::ExitCode;
 
-use odu_core::{LoadedDisc, Severity, registry};
+use ndu_core::{LoadedDisc, Severity, registry};
 use zircon_player_kit::{Context, Player, Window};
 
 use app::App;
@@ -70,7 +70,7 @@ fn start(ui: &PlayerWindow, ctx: Context) -> Result<Box<dyn Player>, String> {
 
 /// Load and check a disc; refuse it with a readable reason if it can't play.
 fn open_disc(path: &std::path::Path) -> Result<LoadedDisc, String> {
-    let loaded = odu_core::load(path).map_err(|e| format!("Can't open this disc.\n{e}"))?;
+    let loaded = ndu_core::load(path).map_err(|e| format!("Can't open this disc.\n{e}"))?;
     let issues = loaded.validate();
     for i in &issues {
         eprintln!("zircon-video: {i}");

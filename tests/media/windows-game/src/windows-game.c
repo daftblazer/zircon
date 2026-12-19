@@ -1,6 +1,6 @@
 /* A Windows test game (see "Windows games" in docs/zircon.md): no C
  * library, only kernel32 and advapi32. Like cores/plain-test, it counts in its save (here
- * %APPDATA%\windows-game\count) and in the registry (HKCU\Software\OpenDisc\windows-game), printing
+ * %APPDATA%\windows-game\count) and in the registry (HKCU\Software\NovaDisc\windows-game), printing
  * where it started. It also counts in `beside-exe.txt` next to its .exe (a Windows game that writes
  * into its own folder: the game dir is writable), and opens a plain window (the console counts
  * the game as ready when its window shows). WINDOWS_GAME_EXIT_AFTER=<n> quits by itself (status 0)
@@ -115,7 +115,7 @@ void start(void) {
     HANDLE f = CreateFileA(path, 0x80000000, 1, 0, 3, 0x80, 0);
     if (f != INVALID) { if (ReadFile(f, buf, 63, &n, 0)) { buf[n] = 0; count = parse(buf); } CloseHandle(f); }
     HKEY key = 0; DWORD reg = 0, size = 4;
-    RegCreateKeyExA(HKCU, "Software\\OpenDisc\\windows-game", 0, 0, 0, 0xF003F, 0, &key, 0);
+    RegCreateKeyExA(HKCU, "Software\\NovaDisc\\windows-game", 0, 0, 0, 0xF003F, 0, &key, 0);
     RegQueryValueExA(key, "count", 0, 0, &reg, &size);
     if (GetEnvironmentVariableA("WINDOWS_GAME_EXIT_AFTER", buf, 63)) limit = parse(buf);
     DWORD beside = count_beside_exe();

@@ -96,7 +96,7 @@ mod tests {
 
     fn manifest(launch: &str) -> GameManifest {
         GameManifest::parse(&format!(
-            "opendisc = 1\nid = \"steam:413150\"\ntitle = \"T\"\n{launch}"
+            "novadisc = 1\nid = \"steam:413150\"\ntitle = \"T\"\n{launch}"
         ))
         .unwrap()
     }

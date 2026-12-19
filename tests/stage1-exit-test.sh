@@ -15,14 +15,14 @@ in_headless "$0" "$@"
 kit_init
 
 [ "${VISIBLE:-0}" = 1 ] || export SDL_VIDEO_DRIVER=dummy
-OD=target/release/zircon
+ND=target/release/zircon
 GAME=$KIT/valid/protocol-game/game
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 SAVE=$WORK/save
 fails=0
 
-run_in() { local game=$1; shift; "$OD" game run "$game" test-game --protocol --save-dir "$SAVE" --run-dir "$WORK/run" --windowed --quiet-game "$@"; }
+run_in() { local game=$1; shift; "$ND" game run "$game" test-game --protocol --save-dir "$SAVE" --run-dir "$WORK/run" --windowed --quiet-game "$@"; }
 run() { run_in "$GAME" "$@"; }
 check() { # name, condition...
     local name=$1; shift
@@ -56,7 +56,7 @@ check "game saved before exiting" [ "$(counter)" = 1 ]
 
 echo "== console SIGKILLed mid-game"
 rm -rf "$SAVE"
-"$OD" game run "$GAME" test-game --protocol --save-dir "$SAVE" --run-dir "$WORK/run" --windowed --quiet-game --script "wait 60" >"$WORK/5.log" &
+"$ND" game run "$GAME" test-game --protocol --save-dir "$SAVE" --run-dir "$WORK/run" --windowed --quiet-game --script "wait 60" >"$WORK/5.log" &
 cli=$!
 for _ in $(seq 100); do grep -q '<- ready' "$WORK/5.log" && break; sleep 0.1; done
 sleep 2.2 # 2 s of play after ready

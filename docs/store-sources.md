@@ -1,14 +1,14 @@
 # Copies from stores (design note)
 
-Status: GOG is built (`opendisc-maker fetch gog:<id>`, `fetch --list`, and `new-game --from` reading
+Status: GOG is built (`novadisc-maker fetch gog:<id>`, `fetch --list`, and `new-game --from` reading
 a GOG copy); the rest is planned. Nothing here changes the disc format, the kit
 format or what a player does: a disc made this way is the same disc, and the kit is the same kit.
-Only the step before `opendisc-maker build` (getting the player's own copy into a folder) gets
+Only the step before `novadisc-maker build` (getting the player's own copy into a folder) gets
 easier.
 
 ## The problem
 
-`opendisc-maker build --from <copy>` needs the player's own copy as a folder. Today the player makes
+`novadisc-maker build --from <copy>` needs the player's own copy as a folder. Today the player makes
 that folder by hand: a Steam install folder (Stardew Valley), or a GOG offline installer unpacked
 with innoextract (Fallout 3). Writing a kit also means finding out by hand which program starts the
 game, on which platform, and what the store's installer would have set up around it.
@@ -40,13 +40,13 @@ a folder plus entries in its metadata files.
 
 ## Plan
 
-1. **From an installed library.** `opendisc-maker new-game --from-heroic` and `--from-steam` list
+1. **From an installed library.** `novadisc-maker new-game --from-heroic` and `--from-steam` list
    the games already installed by Heroic or Steam on this machine (read from their metadata files)
    and write a starting kit for the chosen one: id (`gog:<id>`, `steam:<id>`, ...), title, the
    launch entry from the store's launch info, and an input describing the copy with its file
-   hashes (`opendisc-maker hashes`). Nothing is downloaded. Small: metadata parsing plus the
+   hashes (`novadisc-maker hashes`). Nothing is downloaded. Small: metadata parsing plus the
    existing `new-game`.
-2. **Direct download.** `opendisc-maker fetch gog:<id> <dir>` (built; `steam:<id>` planned) runs `gogdl` or
+2. **Direct download.** `novadisc-maker fetch gog:<id> <dir>` (built; `steam:<id>` planned) runs `gogdl` or
    DepotDownloader to download the owner's copy into `<dir>`, then step 1 makes the kit. The tools
    are separate programs the owner installs: the maker calls them and never ships them, so their
    licences and the owner's login stay outside this project. The login is the tool's own (it

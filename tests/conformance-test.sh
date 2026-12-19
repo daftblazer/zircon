@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Conformance test: runs every medium of the OpenDisc conformance kit (docs/test-discs.md)
+# Conformance test: runs every medium of the NovaDisc conformance kit (docs/test-discs.md)
 # through Zircon and checks the items of that checklist that can be automated, printing one
 # PASS or FAIL line per item. `CONFORMANCE TEST PASS` is printed only when every item ran and
 # passed: an item that could not run (a kit part skipped, no Wine) is a FAIL.
@@ -23,9 +23,9 @@ in_headless "$0" "$@"
 kit_init
 [ "${VISIBLE:-0}" = 1 ] || export SDL_VIDEO_DRIVER=dummy
 # A shell game that stays up long enough to look at it.
-export OPENDISC_CONFORMANCE_SECONDS=6
+export NOVADISC_CONFORMANCE_SECONDS=6
 
-OD=$PWD/target/release/zircon
+ND=$PWD/target/release/zircon
 W=$(mktemp -d)
 LOG=$W/play.log
 M=$W/media
@@ -64,8 +64,8 @@ readonly_disc() { plug "$1" "$2"; chmod -R a-w "$M/$1"; }
 tree_hash() { (cd "$1" && find . -type f -exec md5sum {} + | sort | md5sum; find . -type f -printf '%p %s\n' | sort | md5sum; find . -type d | sort | md5sum); }
 # after <regex> <command...>: the number of matches before, then the command, then waits for one more.
 nth() { count "$1"; }
-title_of() { toml_get "$1/opendisc.toml" title; }
-check_out() { "$OD" media check "$1" 2>&1; }
+title_of() { toml_get "$1/novadisc.toml" title; }
+check_out() { "$ND" media check "$1" 2>&1; }
 
 # ---- detection that needs no console --------------------------------------------------------
 all_valid_recognized() {
@@ -75,24 +75,24 @@ all_valid_recognized() {
         grep -q "^game \"$(title_of "$d")\"" <<<"$out" || { echo "$d: $out" >&2; return 1; }
     done
 }
-item D1 "every valid disc is recognised as an Open Game Disc and shows its title" all_valid_recognized
+item D1 "every valid disc is recognised as a NovaDisc and shows its title" all_valid_recognized
 mkdir "$W/empty"
-item D2 "an empty folder is not ours" bash -c "'$OD' media check '$W/empty' | grep -q 'not a Zircon medium'"
-item D3 "a memory card is recognised and shows its name" bash -c "'$OD' media check '$KIT/cards/blank' | grep -q 'memory card \"Conformance card (blank)\"'"
-item D4 "a video disc goes to the video player, not the game starter" bash -c "'$OD' media check opendisc/video/test-discs/synthetic | grep -q '^video '"
+item D2 "an empty folder is not ours" bash -c "'$ND' media check '$W/empty' | grep -q 'not a Zircon medium'"
+item D3 "a memory card is recognised and shows its name" bash -c "'$ND' media check '$KIT/cards/blank' | grep -q 'memory card \"Conformance card (blank)\"'"
+item D4 "a video disc goes to the video player, not the game starter" bash -c "'$ND' media check novadisc/video/test-discs/synthetic | grep -q '^video '"
 cp -r "$KIT/valid/shell-linux" "$W/both" && cp "$KIT/cards/blank/card.toml" "$W/both/card.toml"
-item D5 "a medium with opendisc.toml and card.toml is a game disc" bash -c "'$OD' media check '$W/both' | grep -q '^game '"
+item D5 "a medium with novadisc.toml and card.toml is a game disc" bash -c "'$ND' media check '$W/both' | grep -q '^game '"
 item G4 "both discs of a set are the same game, discs 1 and 2 of 2" bash -c "
-    a=\$('$OD' media check '$KIT/valid/set-1of2' | head -1); b=\$('$OD' media check '$KIT/valid/set-2of2' | head -1)
+    a=\$('$ND' media check '$KIT/valid/set-1of2' | head -1); b=\$('$ND' media check '$KIT/valid/set-2of2' | head -1)
     [ \"\${a%%, disc *}\" = \"\${b%%, disc *}\" ] && grep -q 'disc 1/2' <<<\"\$a\" && grep -q 'disc 2/2' <<<\"\$b\"
-    [ \"\$(sed -n 's/^id = //p' '$KIT/valid/set-1of2/opendisc.toml')\" = \"\$(sed -n 's/^id = //p' '$KIT/valid/set-2of2/opendisc.toml')\" ]"
+    [ \"\$(sed -n 's/^id = //p' '$KIT/valid/set-1of2/novadisc.toml')\" = \"\$(sed -n 's/^id = //p' '$KIT/valid/set-2of2/novadisc.toml')\" ]"
 item C5 "a card with format = 5 is refused as needing a newer player" bash -c "
     mkdir '$W/card5' && sed 's/^format = .*/format = 5/' '$KIT/cards/blank/card.toml' > '$W/card5/card.toml'
-    '$OD' media check '$W/card5' | grep -q 'unusable'"
+    '$ND' media check '$W/card5' | grep -q 'unusable'"
 
 # ---- the console session --------------------------------------------------------------------
 mkfifo "$W/in"
-XDG_CACHE_HOME=$W/cache "$OD" play --media-dir "$M" --data-dir "$W/data" --windowed <"$W/in" >"$LOG" 2>&1 &
+XDG_CACHE_HOME=$W/cache "$ND" play --media-dir "$M" --data-dir "$W/data" --windowed <"$W/in" >"$LOG" 2>&1 &
 PLAY=$!
 exec 3>"$W/in"
 wait_for "INSERT SCREEN" 1 20 || { echo "the console didn't start"; exit 2; }
@@ -133,13 +133,13 @@ item P9 "a game that never speaks the protocol starts without waiting for ready"
 t1=$(date +%s.%N)
 item G8 "a read-only medium plays" [ -d "$M/shell" ]
 item G1 "the program runs with its folder as the working directory" bash -c "
-    for i in \$(seq 1 50); do p=\$(sed -n 's/.*OPENDISC-CONFORMANCE ran in //p' '$LOG' | head -1); [ -n \"\$p\" ] && break; sleep 0.1; done
+    for i in \$(seq 1 50); do p=\$(sed -n 's/.*NOVADISC-CONFORMANCE ran in //p' '$LOG' | head -1); [ -n \"\$p\" ] && break; sleep 0.1; done
     [ -n \"\$p\" ] && [ -f \"\$p/hello.sh\" ]"
 item G1 "(marker) the game wrote its marker where the console keeps the game's saves" bash -c "
-    for i in \$(seq 1 100); do [ -f '$W/data/staging/$SHELL_ID/slot1/.local/share/opendisc-conformance/marker.txt' ] && exit 0; sleep 0.1; done; exit 1"
+    for i in \$(seq 1 100); do [ -f '$W/data/staging/$SHELL_ID/slot1/.local/share/novadisc-conformance/marker.txt' ] && exit 0; sleep 0.1; done; exit 1"
 wait_for "SAFE TO REMOVE" 1 30 >/dev/null
 item C1 "after a clean quit the card holds save/ and meta.toml and no save.tmp/ or save.new/" bash -c "
-    g='$M/cardA/saves/$SHELL_ID'; [ -f \"\$g/save/.local/share/opendisc-conformance/marker.txt\" ] && [ -f \"\$g/meta.toml\" ] && [ ! -e \"\$g/save.tmp\" ] && [ ! -e \"\$g/save.new\" ]"
+    g='$M/cardA/saves/$SHELL_ID'; [ -f \"\$g/save/.local/share/novadisc-conformance/marker.txt\" ] && [ -f \"\$g/meta.toml\" ] && [ ! -e \"\$g/save.tmp\" ] && [ ! -e \"\$g/save.new\" ]"
 chmod -R u+w "$M/shell"; item G6 "the console never wrote to the disc" bash -c "[ '$(tree_hash "$M/shell")' = '$before' ]"
 unplug shell
 
@@ -214,7 +214,7 @@ wait $PLAY
 echo "== the console protocol, scripted"
 GAME=$KIT/valid/protocol-game/game
 S=$W/psave
-run_game() { "$OD" game run "$GAME" test-game --protocol --save-dir "$S" --windowed "$@"; }
+run_game() { "$ND" game run "$GAME" test-game --protocol --save-dir "$S" --windowed "$@"; }
 run_game --script 'wait 2.2; pause; expect paused 100ms; wait 1; flush; expect saved 1s; resume; expect resumed; wait 1; reset; expect ready; wait 1.2; quit' >"$W/p1.log" 2>&1
 item P1 "the game starts with --game-dir --save-dir --cache-dir --config --control and the protocol env" grep -q 'test-game: running' "$W/p1.log"
 item P2 "ready is seen within 10 s of the connection" grep -q '<- ready' "$W/p1.log"

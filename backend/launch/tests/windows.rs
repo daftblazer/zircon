@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use opendisc_protocol::{Command, Event, GameConfig};
+use novadisc_protocol::{Command, Event, GameConfig};
 use tokio::time::Instant;
 use zircon_launch::{GameSession, LaunchOptions, Program, SessionMsg};
 
@@ -69,7 +69,7 @@ fn registry_count(save: &Path) -> u64 {
     let mut in_key = false;
     for line in text.lines() {
         if line.starts_with('[') {
-            in_key = line.starts_with("[Software\\\\OpenDisc\\\\windows-game]");
+            in_key = line.starts_with("[Software\\\\NovaDisc\\\\windows-game]");
         } else if in_key && let Some(hex) = line.strip_prefix("\"count\"=dword:") {
             return u64::from_str_radix(hex.trim(), 16).unwrap_or(0);
         }

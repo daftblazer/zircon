@@ -422,7 +422,7 @@ fn scenarios() -> Vec<Scenario> {
                     playing(),
                     Ui::ChooseCard {
                         slot: 1,
-                        purpose: opendisc_protocol::CardPurpose::Load,
+                        purpose: novadisc_protocol::CardPurpose::Load,
                         options: vec![
                             card("Internal memory", true, false, 0),
                             card("Card A", false, true, 12_400_000_000),
@@ -810,8 +810,8 @@ fn scenarios() -> Vec<Scenario> {
                 |fx| {
                     first_boot_done(fx);
                     write(
-                        &fx.media.join("walk-disc/opendisc.toml"),
-                        "opendisc = 1\nid = \"uuid:33333333-3333-4333-8333-333333333333\"\ntitle = \"Walk Disc\"\n[[launch]]\nplatform = \"linux-aarch64\"\nexec = \"walk-game\"\n",
+                        &fx.media.join("walk-disc/novadisc.toml"),
+                        "novadisc = 1\nid = \"uuid:33333333-3333-4333-8333-333333333333\"\ntitle = \"Walk Disc\"\n[[launch]]\nplatform = \"linux-aarch64\"\nexec = \"walk-game\"\n",
                     );
                     write(&fx.media.join("walk-disc/game/walk-game"), "#!/bin/sh\n");
                 },

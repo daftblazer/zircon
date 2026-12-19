@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use opendisc_protocol::GameConfig;
+use novadisc_protocol::GameConfig;
 use zircon_console::ConsoleConfig;
 
 /// The folders and switches the command line gives.

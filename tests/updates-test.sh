@@ -7,7 +7,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 cargo build -q --release --bin zircon --bin zircon-repo || exit 2
-OD=$PWD/target/release/zircon
+ND=$PWD/target/release/zircon
 REPO=$PWD/target/release/zircon-repo
 W=$(mktemp -d)
 LOG=$W/play.log
@@ -53,7 +53,7 @@ check "zircon-repo check passes a good package" "$REPO" check "$W/src/drive1/upd
 check "a tampered package fails zircon-repo check" bash -c "! '$REPO' check '$W/src/tampered/updates' >/dev/null 2>&1"
 
 mkfifo "$W/in"
-"$OD" play --media-dir "$W/media" --data-dir "$W/data" --quiet-game <"$W/in" >"$LOG" 2>&1 &
+"$ND" play --media-dir "$W/media" --data-dir "$W/data" --quiet-game <"$W/in" >"$LOG" 2>&1 &
 exec 3>"$W/in"
 wait_for "INSERT SCREEN" || exit 1
 

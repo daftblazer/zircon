@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Zircon discs built by Spindle (Disc Type: Zircon), played by zircon-video.
 #
-# - ODV 1.0: a two-episode project with Spindle's "show" template (main menu, episodes,
+# - NDV 1.0: a two-episode project with Spindle's "show" template (main menu, episodes,
 #   setup, pop-ups), plus a menu intro, fades and a timeout, built with the normal Build into
-#   a folder and an ISO: a valid ODV 1.0 disc (AV1 + FLAC, empty `requires`), and the core
+#   a folder and an ISO: a valid NDV 1.0 disc (AV1 + FLAC, empty `requires`), and the core
 #   plays the intro, shows the menu, flashes the pressed button, plays, opens the pop-up, and
 #   runs the timeout.
 # - Custom: the same project with the profile set to Custom: titles copied as they are
@@ -31,7 +31,7 @@ differ() { python3 -I -c "from PIL import Image, ImageChops, ImageStat; a=Image.
 codecs() { ffprobe -v error -show_entries stream=codec_name -of csv=p=0 "$1" | tr '\n' ' '; }
 export -f codecs
 
-echo "== a Spindle project as an Zircon disc (ODV 1.0)"
+echo "== a Spindle project as an Zircon disc (NDV 1.0)"
 for n in 1 2; do
     ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=size=1920x1080:rate=24000/1001:duration=20" \
         -f lavfi -i "sine=frequency=$((330 * n)):duration=20" -f lavfi -i "sine=frequency=$((660 * n)):duration=20" \
@@ -55,27 +55,27 @@ python3 -I - "$W/show.spindle" <<'EOF' || exit 2
 import json, sys
 p = json.load(open(sys.argv[1]))
 intro = next(a for a in p["assets"] if a["path"].endswith("intro.mkv"))
-p["disc"].update(name="ODU_TEST", quality="Fast", kind="Zircon", odv_profile="Standard", odv_audio="Flac", video_bitrate=6000)
+p["disc"].update(name="NDU_TEST", quality="Fast", kind="Zircon", odv_profile="Standard", odv_audio="Flac", video_bitrate=6000)
 main = p["menus"][0]
 main.update(intro=intro["id"], fade_in=0.4, fade_out=0.4, timeout={"seconds": 5, "action": "PlayAll"})
 json.dump(p, open(sys.argv[1], "w"), indent=2)
 EOF
 "$SPINDLE" --build "$W/show.spindle" "$W/out" >"$W/build.log" 2>&1
-check "Build makes an Zircon folder" test -f "$W/out/ODISC/disc.json"
+check "Build makes an Zircon folder" test -f "$W/out/NDISC/disc.json"
 check "the disc id is kept in the project" grep -q '"zircon_id"' "$W/show.spindle"
 "$MAKER" check --standard "$W/out" >"$W/check.log" 2>&1
-check "opendisc-maker: valid, and a standard disc" grep -q "a standard disc" "$W/check.log"
-check "titles are AV1 + FLAC (both audio languages)" bash -c "[ \"\$(codecs '$W/out/ODISC/STREAM/t1.mkv')\" = 'av1 flac flac ' ]"
-check "disc.json: ODV 1.0, intro, fades, timeout, pop-ups" python3 -I -c "
-import json; d=json.load(open('$W/out/ODISC/disc.json'))
-assert d['profile'] == 'ODV 1.0' and not d.get('requires')
+check "novadisc-maker: valid, and a standard disc" grep -q "a standard disc" "$W/check.log"
+check "titles are AV1 + FLAC (both audio languages)" bash -c "[ \"\$(codecs '$W/out/NDISC/STREAM/t1.mkv')\" = 'av1 flac flac ' ]"
+check "disc.json: NDV 1.0, intro, fades, timeout, pop-ups" python3 -I -c "
+import json; d=json.load(open('$W/out/NDISC/disc.json'))
+assert d['profile'] == 'NDV 1.0' and not d.get('requires')
 m = d['scenes'][d['top_menu']]
 assert m['intro'] == 'MENU/m1-intro.mkv' and m['fade_in'] == 0.4 and m['fade_out'] == 0.4
 assert m['timeout']['seconds'] == 5 and m['timeout']['actions'] == [{'play': {'title': 'all'}}]
 assert d['popup'] and d['scenes'][d['popup']]['overlay']"
-"$SPINDLE" --build "$W/show.spindle" "$W/odu.iso" >"$W/iso.log" 2>&1
-check "Build makes an ISO too (UDF, with /ODISC/disc.json)" bash -c "
-    [ -s '$W/odu.iso' ] && python3 -I -c \"import sys; d=open('$W/odu.iso','rb').read(); sys.exit(0 if b'disc.json' in d and b'ODISC' in d else 1)\""
+"$SPINDLE" --build "$W/show.spindle" "$W/ndu.iso" >"$W/iso.log" 2>&1
+check "Build makes an ISO too (UDF, with /NDISC/disc.json)" bash -c "
+    [ -s '$W/ndu.iso' ] && python3 -I -c \"import sys; d=open('$W/ndu.iso','rb').read(); sys.exit(0 if b'disc.json' in d and b'NDISC' in d else 1)\""
 
 echo "== played by zircon-video"
 timeout 90 tests/headless.sh target/release/zircon-video \
@@ -99,14 +99,14 @@ p["titles"][1]["reencode"] = True
 json.dump(p, open(sys.argv[1], "w"), indent=2)
 EOF
 "$SPINDLE" --build "$W/show.spindle" "$W/custom" >"$W/custom.log" 2>&1
-check "Build makes it" test -f "$W/custom/ODISC/disc.json"
+check "Build makes it" test -f "$W/custom/NDISC/disc.json"
 check "episode 1 is copied (H.264 and AAC); episode 2, set to re-encode, is AV1" bash -c "
-    [ \"\$(codecs '$W/custom/ODISC/STREAM/t1.mkv')\" = 'h264 aac aac ' ] && codecs '$W/custom/ODISC/STREAM/t2.mkv' | grep -q '^av1 '"
+    [ \"\$(codecs '$W/custom/NDISC/STREAM/t1.mkv')\" = 'h264 aac aac ' ] && codecs '$W/custom/NDISC/STREAM/t2.mkv' | grep -q '^av1 '"
 check "disc.json: no profile; requires lists h264 and aac" python3 -I -c "
-import json; d=json.load(open('$W/custom/ODISC/disc.json'))
+import json; d=json.load(open('$W/custom/NDISC/disc.json'))
 assert 'profile' not in d and set(d['requires']) >= {'codec:h264', 'codec:aac'}, d.get('requires')"
 "$MAKER" check "$W/custom" >"$W/custom-check.log" 2>&1
-check "opendisc-maker: valid" grep -q " 0 errors" "$W/custom-check.log"
+check "novadisc-maker: valid" grep -q " 0 errors" "$W/custom-check.log"
 
 echo
 if [ $fails = 0 ]; then echo "SPINDLE EXPORT TEST: PASS"; else echo "SPINDLE EXPORT TEST: FAIL ($fails), files in $W"; exit 1; fi

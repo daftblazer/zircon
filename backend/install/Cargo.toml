@@ -6,6 +6,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+novadisc-media.workspace = true
 fuser = { version = "0.19", default-features = false }
 blake3 = "1"
 serde.workspace = true

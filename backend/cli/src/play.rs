@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use clap::Args;
-use opendisc_protocol::{CardPurpose, GameConfig};
+use novadisc_protocol::{CardPurpose, GameConfig};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
 use zircon_console::{CardStatus, ConsoleConfig, Input, Ui};
@@ -68,9 +68,6 @@ async fn media_events(dir: Option<PathBuf>) -> Result<mpsc::Receiver<MediaEvent>
 }
 
 pub async fn play(a: PlayArgs) -> Result<bool> {
-    for moved in zircon_launch::dirs::migrate_all() {
-        eprintln!("moved {} to its Zircon name", moved.display());
-    }
     let data_dir = a.data_dir.unwrap_or_else(data_home);
     // The text console has no first-boot screens: they count as shown.
     let mark = data_dir.join(zircon_console::firstboot::DONE_MARK);

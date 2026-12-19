@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use iced::Length;
 use iced::widget::container;
-use opendisc_protocol::CardPurpose;
+use novadisc_protocol::CardPurpose;
 
 use super::{Acts, act};
 use crate::motion;

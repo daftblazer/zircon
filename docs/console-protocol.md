@@ -32,7 +32,7 @@ folder inside `game/` and these arguments:
 - `--config`: a TOML file written by the player (see Config). The game reads it at start.
 - `--control`: the path of the control socket. The player is already listening on it.
 
-The environment carries `OPENDISC_PROTOCOL=0`. The player must make every path reachable by the
+The environment carries `NOVADISC_PROTOCOL=0`. The player must make every path reachable by the
 program: a Windows program run through a compatibility layer sees them as that layer maps them,
 and the player passes them in that form. A game must ignore arguments it does not know and must
 accept these in any order and also as `--name=value`.
@@ -44,10 +44,10 @@ passes every argument.
 ### Restarting in place (reset)
 
 A game may replace itself with a fresh copy of its program, for example to reset a recompiled game
-that cannot be put back to its first instruction in-process. With the SDK: `od_reexec(argv)`. It
+that cannot be put back to its first instruction in-process. With the SDK: `nd_reexec(argv)`. It
 `exec`s the same process (same pid and process group), keeps the control connection open across
 the `exec` (the socket fd and any commands not yet handled are handed to the new program through
-the environment, with the slot save dirs of the session), and the new program calls `od_init` as
+the environment, with the slot save dirs of the session), and the new program calls `nd_init` as
 usual, then sends `ready`. The player sees no disconnect. Commands that arrive meanwhile wait in
 the socket and are handled once the new program polls.
 
@@ -55,7 +55,7 @@ the socket and are handled once the new program polls.
 
 The player creates a `SOCK_STREAM` Unix socket, listens on it, and launches the game. The game
 connects within **10 s** of starting, or the player may kill it and report it as broken. There is
-exactly one connection per launch (kept across `od_reexec`). After connecting, the game sends
+exactly one connection per launch (kept across `nd_reexec`). After connecting, the game sends
 `ready` within **10 s**; that clock stops while a card picker the game asked for is open (see
 Memory cards).
 
@@ -179,14 +179,14 @@ A game's settings are the game's: it draws them in its own menus and keeps them 
 
 `locale.language` is the language the viewer set on the player. A game that has several may start
 in it when the viewer hasn't picked one in the game yet; it may also ignore it. With the SDK:
-`od_config_str("locale.language")`.
+`nd_config_str("locale.language")`.
 
 ## Saves
 
 - Write saves only inside `--save-dir`, in whatever layout the game likes.
 - Write atomically: write `name.tmp` in the same folder, `fsync` it, rename over `name`. The SDK's
-  `od_save_file` does this.
-- After a save is fully written, send `saved` (the SDK's `od_saved`).
+  `nd_save_file` does this.
+- After a save is fully written, send `saved` (the SDK's `nd_saved`).
 - Never write anywhere else, including the game dir and the user's home.
 
 ## Input
@@ -200,24 +200,24 @@ A game's own menus (title screen, pause and settings menus) are the game's.
 
 ## Game SDK
 
-`libopendisc_core_sdk` (Rust with a C ABI, header `sdk/include/opendisc_core.h`) implements the
+`libnovadisc_core_sdk` (Rust with a C ABI, header `sdk/include/novadisc_core.h`) implements the
 game side of this protocol. Link the static library and add three calls:
 
 ```c
-#include "opendisc_core.h"
+#include "novadisc_core.h"
 
 int main(int argc, char **argv) {
-    if (od_init(argc, argv) != 0) { fprintf(stderr, "%s\n", od_last_error()); return 1; }
-    /* load the title from od_game_dir(), saves from od_save_dir() */
-    od_ready();
+    if (nd_init(argc, argv) != 0) { fprintf(stderr, "%s\n", nd_last_error()); return 1; }
+    /* load the title from nd_game_dir(), saves from nd_save_dir() */
+    nd_ready();
     for (;;) {
-        for (OdCmd c; (c = od_poll()) != OD_CMD_NONE;) {
+        for (NdCmd c; (c = nd_poll()) != ND_CMD_NONE;) {
             switch (c) {
-            case OD_CMD_PAUSE:       paused = true;  od_paused();  break;
-            case OD_CMD_RESUME:      paused = false; od_resumed(); break;
-            case OD_CMD_RESET:       restart_game(); od_ready();   break;
-            case OD_CMD_FLUSH_SAVES: flush();        od_saved();   break;
-            case OD_CMD_QUIT:        flush(); od_saved(); od_exited(); return 0;
+            case ND_CMD_PAUSE:       paused = true;  nd_paused();  break;
+            case ND_CMD_RESUME:      paused = false; nd_resumed(); break;
+            case ND_CMD_RESET:       restart_game(); nd_ready();   break;
+            case ND_CMD_FLUSH_SAVES: flush();        nd_saved();   break;
+            case ND_CMD_QUIT:        flush(); nd_saved(); nd_exited(); return 0;
             }
         }
         frame();
@@ -225,13 +225,13 @@ int main(int argc, char **argv) {
 }
 ```
 
-`od_poll` never blocks; call it at least once per frame, including while paused.
-`od_save_file(path, data, len)` writes a save file atomically inside the save dir.
-`od_choose_card(OD_CARD_LOAD or OD_CARD_SAVE)` asks for the card picker; `od_poll` later returns
-`OD_CMD_CARD_CHOSEN` and `od_chosen_card()` gives the card's name (NULL if cancelled).
-Games with several cards use `od_choose_card_slot(slot, purpose)`; after `OD_CMD_CARD_CHOSEN`,
-`od_chosen_slot()` says which slot was answered, `od_slot_save_dir(slot)` gives its save dir (NULL
-while it has no card) and `od_slot_save_file(slot, path, data, len)` writes there atomically.
-Config values are read with `od_config_bool/int/str("display.fullscreen", ...)`.
-`od_cache_dir()` is the cache dir. `od_reexec(argv)` restarts the game in place for a reset (see
+`nd_poll` never blocks; call it at least once per frame, including while paused.
+`nd_save_file(path, data, len)` writes a save file atomically inside the save dir.
+`nd_choose_card(ND_CARD_LOAD or ND_CARD_SAVE)` asks for the card picker; `nd_poll` later returns
+`ND_CMD_CARD_CHOSEN` and `nd_chosen_card()` gives the card's name (NULL if cancelled).
+Games with several cards use `nd_choose_card_slot(slot, purpose)`; after `ND_CMD_CARD_CHOSEN`,
+`nd_chosen_slot()` says which slot was answered, `nd_slot_save_dir(slot)` gives its save dir (NULL
+while it has no card) and `nd_slot_save_file(slot, path, data, len)` writes there atomically.
+Config values are read with `nd_config_bool/int/str("display.fullscreen", ...)`.
+`nd_cache_dir()` is the cache dir. `nd_reexec(argv)` restarts the game in place for a reset (see
 Restarting in place); pass it `main`'s `argv`.

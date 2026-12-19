@@ -71,10 +71,6 @@ struct Args {
 
 fn main() -> iced::Result {
     let a = Args::parse();
-    // The folders the project had before it was called Zircon are moved once.
-    for moved in zircon_launch::dirs::migrate_all() {
-        eprintln!("moved {} to its Zircon name", moved.display());
-    }
     #[cfg(feature = "walk")]
     if a.walk_names {
         walk::names();

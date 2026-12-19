@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use opendisc_protocol::CardPurpose;
+use novadisc_protocol::CardPurpose;
 use serde_json::{Value, json};
 use zircon_console::display::{Mode, Setting};
 use zircon_console::firstboot;

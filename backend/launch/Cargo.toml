@@ -6,7 +6,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
-opendisc-protocol.workspace = true
+novadisc-protocol.workspace = true
 zircon-media.workspace = true
 zircon-input.workspace = true
 serde_json.workspace = true

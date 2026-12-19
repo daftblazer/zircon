@@ -13,8 +13,8 @@ What you need:
 - **The disc maker**, built once:
 
   ```sh
-  cd opendisc
-  cargo build --release -p opendisc-maker      # target/release/opendisc-maker
+  cd novadisc
+  cargo build --release -p novadisc-maker      # target/release/novadisc-maker
   ```
 
 ## 1. Lay out the disc
@@ -23,7 +23,7 @@ Point the maker at the game folder and at a new, empty folder for the disc. `--l
 platform and the program that starts the game, as a path inside the game folder.
 
 ```sh
-opendisc-maker new-game ~/discs/my-game \
+novadisc-maker new-game ~/discs/my-game \
     --title "My Game" \
     --version 1.0 \
     --from ~/Games/MyGame \
@@ -36,18 +36,18 @@ and a Linux build can have one `--launch` for each; the console takes the first 
 The disc folder now holds:
 
 ```
-opendisc.toml      what the disc is: id, title, version, how to start it
+novadisc.toml      what the disc is: id, title, version, how to start it
 game/              your game, copied as it was
 ```
 
 ## 2. The id
 
-`opendisc.toml` has an `id`. Saves on a memory card belong to an id, so every copy of the same
+`novadisc.toml` has an `id`. Saves on a memory card belong to an id, so every copy of the same
 game must carry the same one: if you make the disc again later, give it the id it had
 (`--id ...`), or its saves won't be found.
 
 Without `--id` the maker invents one (`uuid:...`). For a game from a store, use the store's own
-number so that anyone's disc of that game has the same id: `opendisc-maker id ~/Games/MyGame`
+number so that anyone's disc of that game has the same id: `novadisc-maker id ~/Games/MyGame`
 prints it when the copy says what it is.
 
 ## 3. Art (optional)
@@ -64,7 +64,7 @@ Put PNG files in an `art/` folder next to `game/`. All are optional.
 ## 4. Check it
 
 ```sh
-opendisc-maker check ~/discs/my-game
+novadisc-maker check ~/discs/my-game
 ```
 
 It reads the manifest, looks for every launch program in `game/` and checks the art sizes. `OK`
@@ -73,7 +73,7 @@ means the console will take it. Fix everything it reports now: a burnt disc can'
 ## 5. Make the image
 
 ```sh
-opendisc/tools/make-udf-image.sh ~/discs/my-game my-game.udf "MY_GAME"
+novadisc/tools/make-udf-image.sh ~/discs/my-game my-game.udf "MY_GAME"
 ```
 
 This writes the folder into one UDF image file, the filesystem optical discs use. The last
@@ -129,7 +129,7 @@ does the same steps for one particular game, so that everyone who builds from it
 disc with the same id:
 
 ```sh
-opendisc-maker build --from ~/Games/MyGame path/to/kit ~/discs/my-game
+novadisc-maker build --from ~/Games/MyGame path/to/kit ~/discs/my-game
 ```
 
 A kit names the files it expects by their hashes and refuses a copy that differs, so it only

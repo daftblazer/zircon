@@ -1,6 +1,6 @@
 # How Zircon does it
 
-Zircon is one implementation of the OpenDisc standards (`docs/`): a disc-only console
+Zircon is one implementation of the NovaDisc standards (`docs/`): a disc-only console
 OS. The standards say what is on a disc and what a player must do with it; this file says how
 Zircon does it: what the standards leave to the player.
 
@@ -24,8 +24,8 @@ overlay and the quick dock; a feature that needs any of the above is out.
 ## What happens when a medium goes in
 
 1. `zircon-media` (udisks2, or a watched folder in development) mounts it and the standard's
-   `classify` says what it is, looking at the filesystem root only: a game disc (`opendisc.toml`),
-   a video disc (`ODISC/disc.json`), a memory card (`card.toml`) or none (ignored: an ordinary
+   `classify` says what it is, looking at the filesystem root only: a game disc (`novadisc.toml`),
+   a video disc (`NDISC/disc.json`), a memory card (`card.toml`) or none (ignored: an ordinary
    stick never starts anything). An update drive (`updates/*.hpkg`) is Zircon's own
    fourth kind. The boot drive is never a medium.
 2. A game disc whose manifest can't be used is refused with the standard's reason on screen
@@ -99,7 +99,7 @@ inserted, else internal memory.
 
 A launch entry with `protocol = 0` speaks the console protocol (`docs/console-protocol.md`):
 Zircon starts it with `--game-dir --save-dir --cache-dir --config --control` and
-`OPENDISC_PROTOCOL=0`, then does pausing, card choice and save slots as the document says.
+`NOVADISC_PROTOCOL=0`, then does pausing, card choice and save slots as the document says.
 The game folder it is given is the installed one; the config file carries the console's
 language as `locale.language`.
 
@@ -299,8 +299,8 @@ source; it has not been seen from the binary on a real console.
 
 ## Video discs
 
-An Open Video Disc starts Zircon's own player, `zircon-video` (`video/player`: mpv and Slint,
-menus from the disc's `disc.json` through `odu-core`), looked up in `<data>/players`, next to the
+A NovaDisc video disc starts Zircon's own player, `zircon-video` (`video/player`: mpv and Slint,
+menus from the disc's `disc.json` through `ndu-core`), looked up in `<data>/players`, next to the
 console's binary, and `<prefix>/lib/zircon/players`. It speaks the console protocol like a game.
 Resume points are kept on internal memory. A small built-in table adds external players for discs
 recognised by their files: `zircon-bluray` for a disc with `BDMV/index.bdmv`, used only when that
@@ -505,12 +505,8 @@ Wine copies and updates a prefix, so the shell stays on Loading until the game's
 | `$XDG_STATE_HOME/zircon` | the video player's resume state |
 | `$XDG_RUNTIME_DIR/zircon` | control sockets, game configs, game folder links, overlays |
 
-Before the project was renamed these were `.../opendisc`. At start-up each old folder is renamed
-to the new name when the new one doesn't exist yet (once, never merged).
-
 ## Environment variables
 
 Zircon's own are `ZIRCON_*`: `ZIRCON_SESSION` (set in a plain game's environment to find its
 processes), `ZIRCON_WINE` and `ZIRCON_WINE_PREFIX` (the Wine tree and the template prefix; defaults `/usr/lib/zircon/wine` and `/usr/lib/zircon/wine-prefix`), and the test hooks `ZIRCON_TEST_LOOP_ONLY`, `ZIRCON_TEST_LOOP_AS_DISC`
-and `ZIRCON_TEST_DISC_MBPS` (never set outside tests). `OPENDISC_PROTOCOL` is the console protocol's
-and keeps its name.
+and `ZIRCON_TEST_DISC_MBPS` (never set outside tests). `NOVADISC_PROTOCOL` is the console protocol's.

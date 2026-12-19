@@ -1,4 +1,4 @@
-//! Glue between the navigator (odu-core), mpv and the Slint window.
+//! Glue between the navigator (ndu-core), mpv and the Slint window.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use odu_core::manifest::{Action, Background};
-use odu_core::nav::Mode;
-use odu_core::{Command, DiscState, Input, LoadedDisc, Navigator};
+use ndu_core::manifest::{Action, Background};
+use ndu_core::nav::Mode;
+use ndu_core::{Command, DiscState, Input, LoadedDisc, Navigator};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use zircon_player_kit::mpv::Suspend;
@@ -27,7 +27,7 @@ pub struct App {
     nav: Navigator,
     /// The console's language (ISO 639-2, or empty): the disc's `player_language`.
     language: String,
-    /// The /ODISC directory.
+    /// The /NDISC directory.
     root: PathBuf,
     video: Video,
     ui: slint::Weak<PlayerWindow>,
@@ -517,8 +517,8 @@ impl App {
 }
 
 /// "Audio: 日本語 · Subtitles: English", using the disc's track labels.
-fn describe_tracks(disc: &odu_core::Disc, vars: &BTreeMap<String, String>) -> String {
-    let label = |defs: &[odu_core::manifest::TrackDef], id: Option<&String>| {
+fn describe_tracks(disc: &ndu_core::Disc, vars: &BTreeMap<String, String>) -> String {
+    let label = |defs: &[ndu_core::manifest::TrackDef], id: Option<&String>| {
         let id = id.map(String::as_str).unwrap_or("default");
         defs.iter()
             .find(|t| t.id == id)

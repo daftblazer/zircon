@@ -1,13 +1,13 @@
 [package]
 name = "zircon-video"
 version = "0.1.0"
-description = "The zircon-video system core: plays Zircon video discs (/ODISC/disc.json), Slint menus over libmpv"
+description = "The zircon-video system core: plays Zircon video discs (/NDISC/disc.json), Slint menus over libmpv"
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
 libmpv2 = "7"
-odu-core.workspace = true
+ndu-core.workspace = true
 zircon-player-kit.workspace = true
 # femtovg = OpenGL renderer, needed so libmpv can render underneath the UI.
 slint = { version = "1.18", default-features = false, features = [

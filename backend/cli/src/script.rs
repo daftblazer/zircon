@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
-use opendisc_protocol::Command;
+use novadisc_protocol::Command;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {

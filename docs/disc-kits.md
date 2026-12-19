@@ -2,7 +2,7 @@
 
 A **disc kit** is everything needed to turn a player's own copy of one game into a valid Open Game
 Disc. Kits are tooling, not part of what a player reads: a player never sees a kit, only the disc
-it made. This file says what a kit holds and what `opendisc-maker build` does with it.
+it made. This file says what a kit holds and what `novadisc-maker build` does with it.
 
 A kit never holds the game's files. People bring their own copy (a Steam folder, a GOG
 download, a disc image); a kit holds the knowledge of what that copy must look like and what to
@@ -46,11 +46,11 @@ value = "1"
 platform = "windows-x86_64"
 exec = "ExampleQuest.exe"
 args = ["-skipintro"]                # optional
-registry = "opendisc-registry.reg"   # optional: from extra/, applied by the player
+registry = "novadisc-registry.reg"   # optional: from extra/, applied by the player
 ```
 
 - `format` must be `1`.
-- `[[title.launch]]` entries are copied unchanged into the disc's `opendisc.toml`, with the same
+- `[[title.launch]]` entries are copied unchanged into the disc's `novadisc.toml`, with the same
   rules as in `disc-format.md`. A title needs at least one.
 - `[[title.input]]` kinds:
   - `file`: a single file with `hash`, copied to `game/<dest>`.
@@ -66,19 +66,19 @@ registry = "opendisc-registry.reg"   # optional: from extra/, applied by the pla
   of the section, or the section is added at the end of the file. The file's line endings are
   kept. A missing file fails the build.
 - `[title.files]`: path on the disc (starting `game/`) to `sha1:<hex>` or `blake3:<hex>`. After the
-  build, `opendisc-maker` checks every listed file and fails on a mismatch ("the built disc does
+  build, `novadisc-maker` checks every listed file and fails on a mismatch ("the built disc does
   not match the recipe"). These hashes are how a kit knows the copy was the right one: the finished
   disc itself carries no hashes.
-- `opendisc-maker hashes <copy>` prints the hash of every file of a copy as `path = "blake3:..."`
+- `novadisc-maker hashes <copy>` prints the hash of every file of a copy as `path = "blake3:..."`
   lines, to paste into a recipe.
-- `opendisc-maker registry <copy>` prints the registry file a GOG copy's installer would have
+- `novadisc-maker registry <copy>` prints the registry file a GOG copy's installer would have
   written (from its `goggame-<id>.script`), with `{game}` for the game folder, for a kit's
-  `extra/opendisc-registry.reg`.
+  `extra/novadisc-registry.reg`.
 
-## `opendisc-maker build`
+## `novadisc-maker build`
 
 ```
-opendisc-maker build --from <copy> [--from <copy>...] <kit-dir> <out-disc-dir>
+novadisc-maker build --from <copy> [--from <copy>...] <kit-dir> <out-disc-dir>
 ```
 
 1. Reads `recipe.toml` and checks it.
@@ -86,9 +86,9 @@ opendisc-maker build --from <copy> [--from <copy>...] <kit-dir> <out-disc-dir>
    asking the prepare program to `identify` it. A copy no input accepts is refused with the list of
    what the kit accepts.
 3. Builds `game/`: copies the file or folder, or runs the prepare program.
-4. Copies the kit's art (and, without a kit icon, the icon from a Windows launch `.exe`), checks `[title.files]`, and writes `opendisc.toml` (`opendisc = 1`, the
+4. Copies the kit's art (and, without a kit icon, the icon from a Windows launch `.exe`), checks `[title.files]`, and writes `novadisc.toml` (`novadisc = 1`, the
    title's `id` and `title`, `disc` from the input, the launch entries).
-5. Validates the result the way `opendisc-maker check` does.
+5. Validates the result the way `novadisc-maker check` does.
 
 `<out-disc-dir>` must be missing or empty (a freshly formatted drive's own folders are left
 alone), and not inside the copy. On failure the maker removes what it wrote.
@@ -99,7 +99,7 @@ A prepare program is a kit's own build step: a program in the kit (`prepare` in 
 recognizes the player's copy and writes the game's files. It carries all knowledge of the
 original system: containers, compression, byte orders, patches, DLC, and any decryption, which is
 the kit author's business and never the standard's. The maker runs it **directly on the host**,
-with the kit directory as its working directory and `OPENDISC_PREPARE=0` in the environment (no
+with the kit directory as its working directory and `NOVADISC_PREPARE=0` in the environment (no
 container: a kit that needs tools lists them in its own docs).
 
 ```

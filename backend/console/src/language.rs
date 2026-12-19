@@ -1,5 +1,5 @@
 //! The console's language, kept by a stable name (`english`, `german`, ...; Steam's names, which
-//! the setting started with). Games and video discs get it as ISO 639-2 (OpenDisc's console
+//! the setting started with). Games and video discs get it as ISO 639-2 (NovaDisc's console
 //! protocol `locale.language`, a video disc's `player_language`). Zircon's own screens are
 //! English for now.
 

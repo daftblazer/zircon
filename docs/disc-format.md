@@ -2,7 +2,7 @@
 
 How Zircon reads game discs and memory cards. The format exists for one owner's discs and one
 player (Zircon), so it changes when they need it to: when it changes, the discs are rebuilt.
-`opendisc = 1` stays until a change would make old discs misread; then the number goes up and
+`novadisc = 1` stays until a change would make old discs misread; then the number goes up and
 Zircon refuses discs with a number it does not know.
 
 ## Media
@@ -11,8 +11,8 @@ A medium is a USB drive, SD card or optical disc. Zircon looks at its root only:
 
 | Medium | Marker at its root | Described in |
 | --- | --- | --- |
-| Game disc | `opendisc.toml` | this file |
-| Video disc | `ODISC/disc.json` | `video-format.md` |
+| Game disc | `novadisc.toml` | this file |
+| Video disc | `NDISC/disc.json` | `video-format.md` |
 | Memory card | `card.toml` | this file |
 
 The first marker in table order wins. A medium with none is ignored, so an ordinary flash drive
@@ -23,7 +23,7 @@ never writes to a disc; the only media it writes are memory cards.
 ## Layout of a game disc
 
 ```
-/opendisc.toml        the manifest
+/novadisc.toml        the manifest
 /game/                the game, exactly as it runs: plain files and folders
 /art/title.png        optional: the game's logo
 /art/icon.png         optional: the game's icon, square (copied to the card with its saves)
@@ -48,12 +48,12 @@ never writes to a disc; the only media it writes are memory cards.
 from. Other packaging (a case insert, a manual) goes in `extras/`, for example `extras/Print/`, in
 whatever format prints best: Zircon doesn't read it.
 
-Art is optional; a missing or broken art file means no art (`opendisc-maker check` flags it).
+Art is optional; a missing or broken art file means no art (`novadisc-maker check` flags it).
 
-## The manifest: `opendisc.toml`
+## The manifest: `novadisc.toml`
 
 ```toml
-opendisc = 1
+novadisc = 1
 id = "steam:1121560"
 title = "Atelier Ryza 2: Lost Legends & the Secret Fairy"
 version = "1.0 + Sync Fix"                         # optional
@@ -65,7 +65,7 @@ exec = "Atelier_Ryza_2_DX.exe"
 
 | Field | Required | Rules |
 | --- | --- | --- |
-| `opendisc` | yes | `1`. |
+| `novadisc` | yes | `1`. |
 | `id` | yes | `<store>:<the store's id>` ("Ids" below). Names the game's saves on memory cards, so it never changes between reburns. |
 | `title` | yes | 1 to 200 characters. |
 | `version` | no | Free text, 1 to 64 characters. Changes whenever `game/` changes. Compared only for equal or not. |
@@ -206,4 +206,4 @@ check).
 
 ## Video discs
 
-A video disc is `ODISC/disc.json` (`video-format.md`). Its id keys Zircon's resume points.
+A video disc is `NDISC/disc.json` (`video-format.md`). Its id keys Zircon's resume points.

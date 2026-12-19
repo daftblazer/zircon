@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use opendisc_protocol::{CardPurpose, Command, Event, GameConfig};
+use novadisc_protocol::{CardPurpose, Command, Event, GameConfig};
 use tokio::sync::mpsc;
 use zircon_install::{InstallError, Installs, Overlay};
 use zircon_launch::{GameSession, LaunchOptions, Program, SessionMsg};
@@ -1685,7 +1685,7 @@ impl Console {
         }
     }
 
-    /// An Open Game Disc: choose a launch entry, install the game if this disc isn't installed
+    /// A NovaDisc: choose a launch entry, install the game if this disc isn't installed
     /// yet, then start it from storage.
     async fn try_start_game(
         &mut self,
@@ -1769,7 +1769,7 @@ impl Console {
         self.launch(m, title, &game_dir, launch).await.map(Some)
     }
 
-    /// A video disc: Zircon's own video player plays `/ODISC` (or an external player for a
+    /// A video disc: Zircon's own video player plays `/NDISC` (or an external player for a
     /// disc it recognises by its files, see [`players`]); its resume state stays on internal
     /// memory.
     async fn try_start_video(&mut self, m: &Medium, title: Title) -> Result<Game, String> {
@@ -1803,16 +1803,16 @@ impl Console {
             location,
             staging,
         };
-        // A recognised disc plays from its root; an Open Video Disc from its `/ODISC`.
+        // A recognised disc plays from its root; a NovaDisc video disc from its `/NDISC`.
         let dir = if self.probed.contains_key(&m.key) {
             m.root.clone()
         } else {
-            m.root.join("ODISC")
+            m.root.join("NDISC")
         };
         self.launch(m, title, &dir, launch).await
     }
 
-    /// Starts `l.program` on `content` (the installed game folder, or a video disc's `/ODISC`).
+    /// Starts `l.program` on `content` (the installed game folder, or a video disc's `/NDISC`).
     async fn launch(
         &mut self,
         m: &Medium,
@@ -3375,7 +3375,7 @@ mod disc_tests {
     /// A game disc folder with a shell-script game, and the event that inserts it as a disc.
     fn game_disc(root: &Path, manifest: &str, files: &[(&str, &str)]) -> MediaEvent {
         std::fs::create_dir_all(root.join("game")).unwrap();
-        std::fs::write(root.join("opendisc.toml"), manifest).unwrap();
+        std::fs::write(root.join("novadisc.toml"), manifest).unwrap();
         for (name, text) in files {
             std::fs::write(root.join("game").join(name), text).unwrap();
         }
@@ -3390,7 +3390,7 @@ mod disc_tests {
         })
     }
 
-    const HEAD: &str = "opendisc = 1\nid = \"steam:413150\"\ntitle = \"Test Game\"\n";
+    const HEAD: &str = "novadisc = 1\nid = \"steam:413150\"\ntitle = \"Test Game\"\n";
     const LINUX: &str = "[[launch]]\nplatform = \"linux-x86_64\"\nexec = \"run.sh\"\n";
 
     #[test]
@@ -3905,7 +3905,7 @@ mod disc_tests {
                 // A disc that is in at start-up must not start under the question.
                 vec![game_disc(
                     &dir.join("disc"),
-                    "opendisc = 1\nid = \"steam:413150\"\ntitle = \"Test Game\"\n[[launch]]\nplatform = \"linux-x86_64\"\nexec = \"run.sh\"\n",
+                    "novadisc = 1\nid = \"steam:413150\"\ntitle = \"Test Game\"\n[[launch]]\nplatform = \"linux-x86_64\"\nexec = \"run.sh\"\n",
                     &[("run.sh", "#!/bin/sh\nexit 0\n")],
                 )]
             },

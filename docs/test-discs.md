@@ -24,18 +24,18 @@ a folder directly. The script needs `python3` and `cargo`. Two parts need more a
 development files; `valid/windows-game` needs `clang`, `llvm-dlltool` and `lld-link`. **A skipped
 part is not a pass**: a player that claims a feature must test it with that part built.
 
-## What `opendisc-maker check` verifies
+## What `novadisc-maker check` verifies
 
-`opendisc-maker check <folder>` exits 0 for a good medium and 1 for a defective one, and prints
+`novadisc-maker check <folder>` exits 0 for a good medium and 1 for a defective one, and prints
 why. It checks the standard's rules for the **media**, so a disc maker can run it before burning.
 `cargo test` runs it over the whole kit (valid media must pass, invalid media must fail for the
 stated reason). It verifies:
 
 | Medium | What `check` verifies |
 | --- | --- |
-| Game disc | `opendisc.toml` parses; `opendisc = 1`; `id` follows the grammar of "Id rules" in `disc-format.md`; `title` is 1 to 200 characters; `disc` is in range; at least one `[[launch]]`; entries with an unknown `platform` or `protocol` are skipped and at least one entry is left; no entry has a `runtime` key; `saves`, when present, lists `home/...` or `game/...` paths only (no absolute path, no `..`); `version`, when present, is 1 to 64 characters; only plain, world-readable files and folders, and nothing at the root or in `art/` beyond the standard's names and `extras/`; every `exec` is a relative path to an existing file inside `game/`; art files that exist are PNGs within the sizes of "Art files" |
-| Old or newer manifest | a manifest without `opendisc` is reported as one that must be rebuilt, a newer `opendisc` as "needs a newer player" |
-| Video disc | `ODISC/disc.json` and its streams and menus, through `odu-core` |
+| Game disc | `novadisc.toml` parses; `novadisc = 1`; `id` follows the grammar of "Id rules" in `disc-format.md`; `title` is 1 to 200 characters; `disc` is in range; at least one `[[launch]]`; entries with an unknown `platform` or `protocol` are skipped and at least one entry is left; no entry has a `runtime` key; `saves`, when present, lists `home/...` or `game/...` paths only (no absolute path, no `..`); `version`, when present, is 1 to 64 characters; only plain, world-readable files and folders, and nothing at the root or in `art/` beyond the standard's names and `extras/`; every `exec` is a relative path to an existing file inside `game/`; art files that exist are PNGs within the sizes of "Art files" |
+| Old or newer manifest | a manifest without `novadisc` is reported as one that must be rebuilt, a newer `novadisc` as "needs a newer player" |
+| Video disc | `NDISC/disc.json` and its streams and menus, through `ndu-core` |
 | Memory card | `card.toml` parses, `id` is a UUID, the format is known |
 
 It does not run anything and does not look at a player, so it cannot show that a player does the
@@ -51,11 +51,11 @@ the table), and neither crashes nor hangs.
 
 | Test | Medium | The player must |
 | --- | --- | --- |
-| D1 | any `valid/` disc | recognize it as an Open Game Disc and show its `title` |
+| D1 | any `valid/` disc | recognize it as a NovaDisc and show its `title` |
 | D2 | an empty USB stick or a folder with no marker | ignore it: start nothing, show nothing |
 | D3 | `cards/blank` | recognize a memory card and show its `name` |
 | D4 | a video disc (`video/test-discs/synthetic`) | hand it to the video player, not to the game starter |
-| D5 | a stick holding both `opendisc.toml` and `card.toml` (copy `card.toml` into `valid/shell-linux`) | read it as a game disc (the table's order) |
+| D5 | a stick holding both `novadisc.toml` and `card.toml` (copy `card.toml` into `valid/shell-linux`) | read it as a game disc (the table's order) |
 
 ### Refusing invalid discs
 
@@ -73,7 +73,7 @@ the table), and neither crashes nor hangs.
 | R10 | `invalid/bad-id-empty-store-id` | the id `steam:` has nothing after the store key |
 | R11 | `invalid/bad-id-uppercase-store` | the store key `Steam` is not lowercase |
 | R12 | `invalid/bad-id-long-variant` | the variant is longer than 32 characters |
-| R13 | `invalid/symlink` | `game/` holds a symlink (to a host file): a player must not follow it; `opendisc-maker check` fails the disc |
+| R13 | `invalid/symlink` | `game/` holds a symlink (to a host file): a player must not follow it; `novadisc-maker check` fails the disc |
 | R14 | `invalid/stray-root-file` | a file at the root that the standard does not define (extra files go in `extras/`); a player ignores it, `check` fails the disc |
 | R15 | `invalid/tested-with-field` | a launch entry has the removed `tested_with` key: refuse, naming the field |
 
@@ -81,7 +81,7 @@ the table), and neither crashes nor hangs.
 
 | Test | Medium | The player must |
 | --- | --- | --- |
-| G1 | `valid/shell-linux` | on a player that runs `linux-x86_64`: start `hello.sh` with its working directory the folder containing the program; the game prints `OPENDISC-CONFORMANCE ran` and writes `marker.txt` (in the place the player keeps the game's saves, if it provides one); on any other player: say it cannot run this disc and which platforms the disc offers |
+| G1 | `valid/shell-linux` | on a player that runs `linux-x86_64`: start `hello.sh` with its working directory the folder containing the program; the game prints `NOVADISC-CONFORMANCE ran` and writes `marker.txt` (in the place the player keeps the game's saves, if it provides one); on any other player: say it cannot run this disc and which platforms the disc offers |
 | G2 | `valid/multi-launch` | skip the `linux-aarch64` entry when it cannot run it, take an entry for its own platform before others (the first such in manifest order), and say so when none can |
 | G3 | `valid/windows-game` | on a player that runs `windows-x86_64`: start `windows-game.exe` (a console window prints where it started and opens a window) by the player's own means; on a Linux player that is Wine; never as a Linux program |
 | G4 | `valid/set-1of2`, `valid/set-2of2` | show both as the same game (same `id`), discs 1 and 2 of 2; a player that asks for "disc 2" accepts `set-2of2` |
@@ -97,7 +97,7 @@ then only needs to start as an ordinary program):
 
 | Test | The player must |
 | --- | --- |
-| P1 | pass `--game-dir`, `--save-dir`, `--cache-dir`, `--config` and `--control` and `OPENDISC_PROTOCOL=0`, and start the game with `valid/protocol-game`'s `test-game` |
+| P1 | pass `--game-dir`, `--save-dir`, `--cache-dir`, `--config` and `--control` and `NOVADISC_PROTOCOL=0`, and start the game with `valid/protocol-game`'s `test-game` |
 | P2 | see `ready` within 10 s of the connection |
 | P3 | send `pause` and see `paused` within 100 ms (the game's screen stops counting); `resume` and see `resumed` |
 | P4 | send `flush_saves` and see `saved`; the file is in `--save-dir` and complete |

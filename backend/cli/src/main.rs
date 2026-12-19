@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use opendisc_protocol::{Command, Event, GameConfig};
+use novadisc_protocol::{Command, Event, GameConfig};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::time::Instant;
 use zircon_launch::{GameSession, LaunchOptions, Program, SessionMsg, timeouts};

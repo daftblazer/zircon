@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 zircon-console.workspace = true
 zircon-media.workspace = true
-opendisc-protocol.workspace = true
+novadisc-protocol.workspace = true
 zircon-launch.workspace = true
 zircon-input.workspace = true
 zircon-updates.workspace = true

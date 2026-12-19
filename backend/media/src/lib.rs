@@ -1,5 +1,5 @@
 //! Zircon's media watcher: finds inserted and removed drives (udisks2, or a watched folder in
-//! development) and says what each one is. What a medium *is* comes from `opendisc-media`
+//! development) and says what each one is. What a medium *is* comes from `novadisc-media`
 //! (`docs/disc-format.md`); this crate adds the console's own kind of medium, an
 //! update drive.
 
@@ -8,11 +8,11 @@ pub mod udisks;
 
 use std::path::{Path, PathBuf};
 
-pub use opendisc_media::manifest;
-pub use opendisc_media::{
+pub use novadisc_media::manifest;
+pub use novadisc_media::{
     CardManifest, GameManifest, Launch, ManifestProblem, Platform, VideoHeader,
 };
-pub use opendisc_media::{copy, game_id, hash, time, uuid};
+pub use novadisc_media::{copy, game_id, hash, time, uuid};
 
 /// The folder of a medium that holds update packages, relative to the medium root.
 pub const UPDATES_DIR: &str = "updates";
@@ -78,9 +78,9 @@ pub struct UsbDrive {
 // Media events are rare; boxing would buy nothing.
 #[allow(clippy::large_enum_variant)]
 pub enum MediumKind {
-    /// Has `opendisc.toml`; the manifest, or why it can't be used.
+    /// Has `novadisc.toml`; the manifest, or why it can't be used.
     Game(Result<GameManifest, ManifestProblem>),
-    /// Has `/ODISC/disc.json`.
+    /// Has `/NDISC/disc.json`.
     Video(Result<VideoHeader, ManifestProblem>),
     /// Has `card.toml`.
     Card(Result<CardManifest, ManifestProblem>),
@@ -117,8 +117,8 @@ pub enum MediaEvent {
 /// Looks at a filesystem root: the standard's media (in its order), an update drive, or
 /// something else. `None` only when `root` isn't a readable folder.
 pub fn classify(root: &Path) -> Option<MediumKind> {
-    use opendisc_media::MediumKind as K;
-    match opendisc_media::classify(root)? {
+    use novadisc_media::MediumKind as K;
+    match novadisc_media::classify(root)? {
         K::Game(g) => Some(MediumKind::Game(g)),
         K::Video(v) => Some(MediumKind::Video(v)),
         K::Card(c) => Some(MediumKind::Card(c)),
@@ -180,7 +180,7 @@ mod tests {
             classify(dir.path()),
             Some(MediumKind::Card(Err(_)))
         ));
-        std::fs::write(dir.path().join("opendisc.toml"), "format = 0\n").unwrap();
+        std::fs::write(dir.path().join("novadisc.toml"), "format = 0\n").unwrap();
         assert!(matches!(
             classify(dir.path()),
             Some(MediumKind::Game(Err(ManifestProblem::OldFormat)))

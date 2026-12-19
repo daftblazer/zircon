@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// Zircon's own player for Open Video Discs (`video/player`).
+/// Zircon's own player for NovaDisc video discs (`video/player`).
 pub const VIDEO: &str = "zircon-video";
 
 /// An external player and the files that say a disc is one it plays.

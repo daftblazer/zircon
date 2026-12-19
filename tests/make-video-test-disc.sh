@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Generate target/test-discs/synthetic (its disc.json is opendisc/'s): three short AV1 720x480 (4:3) episodes with
+# Generate target/test-discs/synthetic (its disc.json is novadisc/'s): three short AV1 720x480 (4:3) episodes with
 # Japanese + English Opus audio and English subtitles, plus a menu background.
 # Usage: tests/make-video-test-disc.sh [seconds per episode, default 40]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 LEN=${1:-40}
 export SVT_LOG=1 # errors only
-D=target/test-discs/synthetic/ODISC
+D=target/test-discs/synthetic/NDISC
 mkdir -p "$D/STREAM" "$D/ART"
-cp opendisc/video/test-discs/synthetic/ODISC/disc.json "$D/disc.json"
+cp novadisc/video/test-discs/synthetic/NDISC/disc.json "$D/disc.json"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

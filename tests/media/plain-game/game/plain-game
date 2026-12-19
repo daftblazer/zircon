@@ -1,5 +1,5 @@
 #!/bin/sh
-# A game that knows nothing about OpenDisc (no SDK, no arguments): it keeps its save under its
+# A game that knows nothing about NovaDisc (no SDK, no arguments): it keeps its save under its
 # home dir, as PC games do, and counts while it runs. Used to test plain games (no protocol).
 # PLAIN_GAME_EXIT_AFTER=<n>, or a file exit-after holding n beside it: quit by itself
 # (status 0) after n ticks, like a player choosing Quit in the game's own menu.

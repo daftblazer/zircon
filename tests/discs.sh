@@ -2,11 +2,11 @@
 # Sourced by the tests: makes the test discs from the conformance kit (tests/test-kit.sh) and
 # tests/media/. Needs `cd` to the repo root first.
 #
-#   kit_init                       sets KIT (the kit folder) and MAKER (opendisc-maker)
+#   kit_init                       sets KIT (the kit folder) and MAKER (novadisc-maker)
 #   protocol_disc OUT TITLE [N]    a disc of the protocol game (test-game); N card slots (default 1)
 #   plain_disc OUT TITLE [AFTER]   a plain game (tests/media/plain-game); quits by itself after
 #                                  AFTER ticks when given
-#   disc_id DIR                    the id in DIR/opendisc.toml, in its card folder form (: -> -)
+#   disc_id DIR                    the id in DIR/novadisc.toml, in its card folder form (: -> -)
 #   toml_get FILE KEY              a top-level `key = "value"` of a toml file
 
 kit_init() {
@@ -18,7 +18,7 @@ kit_init() {
     }
 }
 
-disc_id() { sed -n 's/^id = "\(.*\)"/\1/p' "$1/opendisc.toml" | sed 's/:/-/'; }
+disc_id() { sed -n 's/^id = "\(.*\)"/\1/p' "$1/novadisc.toml" | sed 's/:/-/'; }
 toml_get() { sed -n "s/^$2 = \"\\(.*\\)\"/\\1/p" "$1" | head -1; }
 
 protocol_disc() { # OUT TITLE [slots]

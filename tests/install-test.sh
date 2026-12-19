@@ -30,7 +30,7 @@ export ZIRCON_TEST_LOOP_ONLY=1 ZIRCON_TEST_LOOP_AS_DISC=1
 export ZIRCON_TEST_DISC_MBPS=${DISC_MBPS:-2}
 [ "${VISIBLE:-0}" = 1 ] || export SDL_VIDEO_DRIVER=dummy
 
-OD=$PWD/target/release/zircon
+ND=$PWD/target/release/zircon
 W=$(mktemp -d)
 LOG=$W/play.log
 fails=0
@@ -114,7 +114,7 @@ INSTALL=$W/data/installs/$IDF
 echo "== console starts"
 mkfifo "$W/in"
 mkdir -p "$W/data"
-XDG_CACHE_HOME=$W/cache "$OD" play --data-dir "$W/data" --windowed <"$W/in" >"$LOG" 2>&1 &
+XDG_CACHE_HOME=$W/cache "$ND" play --data-dir "$W/data" --windowed <"$W/in" >"$LOG" 2>&1 &
 PLAY=$!
 exec 3>"$W/in"
 check "insert screen" wait_for "INSERT SCREEN"

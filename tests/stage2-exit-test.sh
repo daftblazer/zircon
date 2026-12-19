@@ -15,7 +15,7 @@ in_headless "$0" "$@"
 kit_init
 [ "${VISIBLE:-0}" = 1 ] || export SDL_VIDEO_DRIVER=dummy
 
-OD=$PWD/target/release/zircon
+ND=$PWD/target/release/zircon
 # Images are big: on disk (/tmp is a RAM disk).
 W=$(mktemp -d -p "$HOME/.cache" zircon-stage2.XXXXXX)
 LOG=$W/play.log
@@ -86,7 +86,7 @@ unplug() {
 }
 mounted_at() { findmnt -n -o TARGET "${DEV[$1]}"; }
 
-echo "== making media with opendisc-maker"
+echo "== making media with novadisc-maker"
 export XDG_CACHE_HOME=$W/cache
 # Only the loop devices made here: a real stick or disc in this machine stays out of the test.
 export ZIRCON_TEST_LOOP_ONLY=1
@@ -127,14 +127,14 @@ echo 99 >"$W/cardr/saves/$CART_ID/save.tmp/counter.txt"
 "$MAKER" card "$W/cardx" --name "Card X" >/dev/null || exit 2
 for m in cart cart2 cart4 nocore future oldformat plain plainexit notitle; do make_image "$m" "OD${m^^}" "$W/$m"; done
 # Big enough to become btrfs (mkfs.btrfs needs about 110 MB).
-make_image cardx ODCARDX "$W/cardx" 256M
+make_image cardx NDCARDX "$W/cardx" 256M
 for m in card cardb cardc cardd cardr; do make_card_image "$m" "OD${m^^}" "$W/$m"; done
 check "10 exFAT and 5 btrfs images made" [ "$(ls "$W"/*.img | wc -l)" = 15 ]
 
 echo "== console starts (udisks2)"
 mkfifo "$W/in"
 mkdir -p "$W/data"
-"$OD" play --data-dir "$W/data" --windowed <"$W/in" >"$LOG" 2>&1 &
+"$ND" play --data-dir "$W/data" --windowed <"$W/in" >"$LOG" 2>&1 &
 PLAY=$!
 exec 3>"$W/in"
 check "insert screen" wait_for "INSERT SCREEN"

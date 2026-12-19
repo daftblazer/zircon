@@ -23,7 +23,7 @@ make -s -C tests/media/pad-probe >/dev/null || exit 2
 in_headless "$0" "$@"
 export SDL_AUDIO_DRIVER=dummy
 
-OD=$PWD/target/release/zircon
+ND=$PWD/target/release/zircon
 SVC=$PWD/target/release/zircon-input
 PROBES=$PWD/tests/media/pad-probe/bin
 for var in ZIRCON_WINE ZIRCON_WINE_PREFIX; do
@@ -94,7 +94,7 @@ fails=$((fails + $(grep -c '^FAIL' "$W/layout.log")))
 
 echo "== a native Linux game, through the launch path"
 mkdir -p "$W/save-linux" "$W/cache-linux" "$W/run"
-timeout 120 "$OD" game run "$PROBES" pad-probe --save-dir "$W/save-linux" --cache-dir "$W/cache-linux" \
+timeout 120 "$ND" game run "$PROBES" pad-probe --save-dir "$W/save-linux" --cache-dir "$W/cache-linux" \
     --run-dir "$W/run" --script "expect exit 60s" >"$W/linux.log" 2>&1
 grep 'pad-probe' "$W/linux.log"
 check "the game sees exactly two gamepads" [ "$(count_in "$W/linux.log" 'pad-probe: SDL sees 2 gamepads')" = 1 ]
@@ -104,7 +104,7 @@ check "no real pad reaches the game" [ "$(count_in "$W/linux.log" 'pad-probe: ga
 echo "== a passthrough game (layout says so): the real pads, no virtual one, no hiding environment"
 python3 tests/input-ctl.py '{"cmd":"set_layout","game":"test:pass","layout":{"passthrough":true}}' >"$W/ctl.log"
 check "the layout is stored" grep -q '"ok":true' "$W/ctl.log"
-timeout 120 "$OD" game run "$PROBES" pad-probe --game-id test:pass --save-dir "$W/save-linux" --cache-dir "$W/cache-linux" \
+timeout 120 "$ND" game run "$PROBES" pad-probe --game-id test:pass --save-dir "$W/save-linux" --cache-dir "$W/cache-linux" \
     --run-dir "$W/run" --script "expect exit 60s" >"$W/pass.log" 2>&1
 grep 'pad-probe' "$W/pass.log"
 check "the game sees exactly two gamepads" [ "$(count_in "$W/pass.log" 'pad-probe: SDL sees 2 gamepads')" = 1 ]
@@ -122,7 +122,7 @@ check "the shell sees no virtual pad" [ "$(count_in "$W/shell.log" 'pad-probe: g
 
 echo "== a Windows game (Zircon's Wine), through the launch path"
 mkdir -p "$W/save-win" "$W/cache-win"
-timeout 400 "$OD" game run "$PROBES" pad-probe.exe --windows --save-dir "$W/save-win" --cache-dir "$W/cache-win" \
+timeout 400 "$ND" game run "$PROBES" pad-probe.exe --windows --save-dir "$W/save-win" --cache-dir "$W/cache-win" \
     --run-dir "$W/run" --script "expect exit 240s" >"$W/win.log" 2>&1
 # Wine doesn't hand on a console program's stdout: the probe writes a file in the save's Windows folder.
 cat "$W"/save-win/windows/AppData/Roaming/pad-probe.txt >"$W/win-probe.log" 2>/dev/null

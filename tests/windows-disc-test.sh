@@ -27,7 +27,7 @@ kit_init
 export ZIRCON_TEST_LOOP_ONLY=1 ZIRCON_TEST_LOOP_AS_DISC=1
 [ "${VISIBLE:-0}" = 1 ] || export SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-}
 
-OD=$PWD/target/release/zircon
+ND=$PWD/target/release/zircon
 W=$(mktemp -d "${WINDOWS_DISC_TEST_DIR:-${TMPDIR:-/tmp}}/windows-disc.XXXXXX")
 LOG=$W/play.log
 fails=0
@@ -67,12 +67,12 @@ ID=uuid:c3e71b5a-0d42-4e68-9f1a-6b2d8c4e0b11
 IDF=${ID/:/-}
 "$MAKER" new-game "$W/disc" --title "Windows Disc Test" --id $ID \
     --launch "platform=windows-x86_64,exec=windows-game.exe" --from "$W/src" >/dev/null || exit 2
-opendisc/tools/make-udf-image.sh "$W/disc" "$W/disc.img" WINDOWSTEST >/dev/null || exit 2
+novadisc/tools/make-udf-image.sh "$W/disc" "$W/disc.img" WINDOWSTEST >/dev/null || exit 2
 
 echo "== console starts"
 mkfifo "$W/in"
 mkdir -p "$W/data"
-XDG_CACHE_HOME=$W/cache "$OD" play --data-dir "$W/data" --windowed <"$W/in" >"$LOG" 2>&1 &
+XDG_CACHE_HOME=$W/cache "$ND" play --data-dir "$W/data" --windowed <"$W/in" >"$LOG" 2>&1 &
 PLAY=$!
 exec 3>"$W/in"
 check "insert screen" wait_for "INSERT SCREEN" 1 20

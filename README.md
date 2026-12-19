@@ -14,15 +14,15 @@ installing it anywhere.
 
 ## What it does
 
-- **Discs.** A disc is a folder layout (`opendisc.toml`, `game/`, `art/`) on any medium the
+- **Discs.** A disc is a folder layout (`novadisc.toml`, `game/`, `art/`) on any medium the
   console can read: a Blu-ray, DVD or USB drive. `docs/disc-format.md` is the format;
-  `opendisc/tools/opendisc-maker` builds and checks discs from your own copy of a game.
+  `novadisc/tools/novadisc-maker` builds and checks discs from your own copy of a game.
   `docs/making-a-disc.md` walks through making one.
 - **Games.** Linux games and Windows games (through Zircon's own build of Wine with DXVK and
   vkd3d-proton). A game must run from its own folder, offline.
 - **Memory cards.** A USB drive formatted by the console. Saves are written pull-safe, with a
   history you can go back in. Without a card, saves stay on the console.
-- **Video discs.** Its own player for Open Video Discs (`docs/video-format.md`).
+- **Video discs.** Its own player for NovaDisc video discs (`docs/video-format.md`).
 - **In-game panel.** Frame limit, scaling filter and sharpness per game, a performance overlay,
   controller remapping, mouse mode for games that need a pointer.
 - **Updates.** Signed system updates from a USB drive (or, if you switch it on, over the
@@ -113,7 +113,7 @@ Not-run is not a pass: a test that can't run says so and fails.
 ## Layout
 
 ```
-opendisc/                 the disc code: crates (protocol, media), the game SDK, the disc maker
+novadisc/                 the disc code: crates (protocol, media), the game SDK, the disc maker
                           and the conformance discs
 backend/saves/            save staging and pull-safe sync to memory cards
 backend/media/            drive detection (udisks2) and update drives
@@ -124,7 +124,7 @@ backend/input/            the input service: virtual gamepads, remapping, mouse 
 backend/updates/          signed update packages: themes, system images
 backend/cli/              the `zircon` CLI: a text-mode console, and the root helpers
 ui/                       zircon-ui: the shell (iced), with gamepad input
-video/player/             zircon-video: the player for Open Video Discs
+video/player/             zircon-video: the player for NovaDisc video discs
 video/player-kit/         what a video player shares with the console
 tools/zircon-repo/        makes and signs update drives
 packaging/image/          the bootc image, the installer, systemd units
@@ -142,7 +142,7 @@ Zircon is free software under the GNU General Public License, version 3 or (at y
 later version. See `LICENSE`.
 
 Two parts are under the MIT or Apache 2.0 licence instead (your choice of the two), so that any
-game may use them: the game SDK (`opendisc/sdk`) and the protocol crate it is built on
-(`opendisc/crates/protocol`). Their licence texts are in those folders.
+game may use them: the game SDK (`novadisc/sdk`) and the protocol crate it is built on
+(`novadisc/crates/protocol`). Their licence texts are in those folders.
 
 The bundled Open Sans fonts are under the SIL Open Font Licence (`ui/assets/fonts/OFL.txt`).

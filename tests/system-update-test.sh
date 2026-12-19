@@ -10,7 +10,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 cargo build -q --release --bin zircon --bin zircon-repo || exit 2
-OD=$PWD/target/release/zircon
+ND=$PWD/target/release/zircon
 REPO=$PWD/target/release/zircon-repo
 W=$(mktemp -d)
 LOG=$W/play.log
@@ -79,8 +79,8 @@ HELPER="--info $W/system.toml --state $W/state --run $W/run --bootc $W/bootc --b
 EXTRA=()
 start_console() {
     mkfifo "$W/in.$1"
-    "$OD" play --media-dir "$W/media" --data-dir "$W/data" --quiet-game \
-        --system-info "$W/system.toml" --system-request "$OD system stage $HELPER" \
+    "$ND" play --media-dir "$W/media" --data-dir "$W/data" --quiet-game \
+        --system-info "$W/system.toml" --system-request "$ND system stage $HELPER" \
         --system-run-dir "$W/run" --system-restart "touch $W/restarted" "${EXTRA[@]}" \
         <"$W/in.$1" >>"$LOG" 2>&1 &
     PLAY=$!
@@ -126,7 +126,7 @@ stop_console
 echo "== the next boot reaches the insert screen: kept"
 echo sha256:new >"$W/booted"
 (sleep 1; touch "$W/run/shell-ready") &
-"$OD" system boot-check --timeout 10 --reboot "touch $W/rebooted" $HELPER >/dev/null
+"$ND" system boot-check --timeout 10 --reboot "touch $W/rebooted" $HELPER >/dev/null
 check "boot check succeeds" [ $? = 0 ]
 check "nothing pending" [ ! -e "$W/state/system-update.toml" ]
 check "no rollback" bash -c "! grep -q rollback '$W/bootc.log'"
@@ -141,12 +141,12 @@ echo "== a new system that never reaches the insert screen: rolled back"
 printf 'version = "2026.12.2"\ndigest = "sha256:newer"\nfrom = "2026.12.1"\n' >"$W/state/system-update.toml"
 echo 3 >"$W/tries"
 echo sha256:newer >"$W/booted"
-"$OD" system boot-check --timeout 2 --reboot "touch $W/rebooted" $HELPER >/dev/null 2>&1
+"$ND" system boot-check --timeout 2 --reboot "touch $W/rebooted" $HELPER >/dev/null 2>&1
 check "bootc rollback" grep -q "^rollback" "$W/bootc.log"
 check "restarted into the previous system" [ -e "$W/rebooted" ]
 check "the bootloader stops counting before the restart" [ ! -e "$W/tries" ]
 echo sha256:new >"$W/booted"
-"$OD" system boot-check --timeout 2 --reboot "true" $HELPER >/dev/null 2>&1
+"$ND" system boot-check --timeout 2 --reboot "true" $HELPER >/dev/null 2>&1
 check "after the restart: the failure is reported" grep -q "update to 2026.12.2 didn't start, so the console went back to 2026.12.1" "$W/run/system-update-result"
 start_console 4
 check "the console says so" wait_for "update to 2026.12.2 didn't start"
@@ -157,7 +157,7 @@ printf 'version = "2026.12.3"\ndigest = "sha256:other"\nfrom = "2026.12.1"\n' >"
 echo -1 >"$W/tries"
 boot_entry 1
 : >"$W/bootc.log"
-"$OD" system boot-check --timeout 2 --reboot "true" $HELPER >/dev/null 2>&1
+"$ND" system boot-check --timeout 2 --reboot "true" $HELPER >/dev/null 2>&1
 check "reported" grep -q "update to 2026.12.3 didn't start, so the console went back to 2026.12.1" "$W/run/system-update-result"
 check "the fallback is made the default" grep -q "^rollback" "$W/bootc.log"
 check "the bootloader stops counting" [ ! -e "$W/tries" ]
@@ -168,7 +168,7 @@ printf 'version = "2026.12.4"\ndigest = "sha256:never"\nfrom = "2026.12.1"\n' >"
 echo 3 >"$W/tries"
 boot_entry 0
 : >"$W/bootc.log"
-"$OD" system boot-check --timeout 2 --reboot "true" $HELPER >/dev/null 2>&1
+"$ND" system boot-check --timeout 2 --reboot "true" $HELPER >/dev/null 2>&1
 check "reported" grep -q "update to 2026.12.4 wasn't finished" "$W/run/system-update-result"
 check "nothing undone" bash -c "! grep -q rollback '$W/bootc.log'"
 check "the bootloader stops counting" [ ! -e "$W/tries" ]
@@ -176,7 +176,7 @@ check "nothing pending" [ ! -e "$W/state/system-update.toml" ]
 
 echo "== an ordinary boot with a stray counter clears it"
 echo 2 >"$W/tries"
-"$OD" system boot-check --timeout 2 --reboot "true" $HELPER >/dev/null 2>&1
+"$ND" system boot-check --timeout 2 --reboot "true" $HELPER >/dev/null 2>&1
 check "cleared" [ ! -e "$W/tries" ]
 
 # ---- the same system update, from an HTTP source ----
@@ -259,7 +259,7 @@ stop_console
 echo "== the helper takes the stranger's drive"
 mkdir -p "$W/k-state" "$W/k-run"
 cp "$W/system.toml" "$W/k-system.toml"
-out=$("$OD" system stage "$W/src/strange" --info "$W/k-system.toml" --state "$W/k-state" \
+out=$("$ND" system stage "$W/src/strange" --info "$W/k-system.toml" --state "$W/k-state" \
     --run "$W/k-run" --bootc "$W/bootc" --boot-env "$W/boot-env" --cmdline "$W/cmdline" 2>&1)
 echo "$out" >"$W/k-out"
 check "the helper stages it" grep -q '^staged: 2026.12.1' "$W/k-out"
@@ -269,7 +269,7 @@ rm -rf "$W/src/damaged"
 f=$(find "$W/src/damaged/updates" -name "*.hpkg" | head -1)
 printf 'x' | dd of="$f" bs=1 seek=$(( $(stat -c %s "$f") / 2 )) conv=notrunc status=none
 rm -rf "$W/k-state"; mkdir -p "$W/k-state"
-out=$("$OD" system stage "$W/src/damaged" --info "$W/k-system.toml" --state "$W/k-state" \
+out=$("$ND" system stage "$W/src/damaged" --info "$W/k-system.toml" --state "$W/k-state" \
     --run "$W/k-run" --bootc "$W/bootc" --boot-env "$W/boot-env" --cmdline "$W/cmdline" 2>&1)
 echo "$out" >"$W/k-out"
 check "a damaged file is refused" grep -q "damaged or tampered" "$W/k-out"
@@ -279,7 +279,7 @@ check "and nothing is staged" bash -c "! grep -q '^staged' '$W/k-out' && [ ! -e 
 echo "== a debugging key on a drive"
 reset_appliance
 printf '#!/bin/sh\nexec "%s" debug "$1" --run "%s" --keys-file "%s" --sshd-dir "%s" --group-file "%s" --group-fallback "%s" --systemctl "%s" --restorecon true --end-sessions true --uid %s --sudoers-file "%s" --dev-dir "%s"\n' \
-    "$OD" "$W/run" "$W/debug_authorized_keys" "$W/sshd.d" "$W/group" "$W/lib-group" "$W/fake-systemctl" "$(id -u)" "$W/sudoers-zircon-debug" "$W/dev" >"$W/debug-request"
+    "$ND" "$W/run" "$W/debug_authorized_keys" "$W/sshd.d" "$W/group" "$W/lib-group" "$W/fake-systemctl" "$(id -u)" "$W/sudoers-zircon-debug" "$W/dev" >"$W/debug-request"
 chmod +x "$W/debug-request"
 printf 'root:x:0:\n' >"$W/group"
 printf 'systemd-journal:x:190:\n' >"$W/lib-group"

@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use opendisc_protocol::GameConfig;
+use novadisc_protocol::GameConfig;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, CreateWindowAux, PropMode, WindowClass};

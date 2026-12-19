@@ -1,11 +1,11 @@
-//! ODU playback on the kit's mpv: titles (plain files or EDL timelines), menu background
+//! NDU playback on the kit's mpv: titles (plain files or EDL timelines), menu background
 //! loops, track choice by language.
 
 use std::path::Path;
 
 use libmpv2::Mpv;
-use odu_core::manifest::Title;
-use odu_core::nav::{Subtitle, TrackMatch, TrackSelection};
+use ndu_core::manifest::Title;
+use ndu_core::nav::{Subtitle, TrackMatch, TrackSelection};
 use zircon_player_kit::mpv::lang_matches;
 
 pub struct Video {
@@ -27,7 +27,7 @@ impl Video {
         self.mpv
     }
 
-    /// Play a title from `start` seconds. `root` is the /ODISC directory.
+    /// Play a title from `start` seconds. `root` is the /NDISC directory.
     pub fn play(&mut self, title: &Title, root: &Path, start: f64, tracks: &TrackSelection) {
         self.background_loop = None;
         self.set_property("loop-file", "no");
@@ -134,7 +134,7 @@ impl Video {
             },
             Subtitle::Default => self.set_property("sid", "auto"),
         }
-        if std::env::var_os("ODU_DEBUG_TRACKS").is_some() {
+        if std::env::var_os("NDU_DEBUG_TRACKS").is_some() {
             let aid: String = self.mpv.get_property("aid").unwrap_or_default();
             let sid: String = self.mpv.get_property("sid").unwrap_or_default();
             eprintln!("zircon-video: tracks now aid={aid} sid={sid} for {tracks:?}");
@@ -206,7 +206,7 @@ pub fn describe_missing(missing: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use odu_core::manifest::PlayItem;
+    use ndu_core::manifest::PlayItem;
 
     fn title(items: Vec<PlayItem>) -> Title {
         Title {
@@ -231,8 +231,8 @@ mod tests {
     fn simple_title_is_a_plain_path() {
         let t = title(vec![item("STREAM/a.mkv", None, None)]);
         assert_eq!(
-            title_url(&t, Path::new("/d/ODISC")),
-            "/d/ODISC/STREAM/a.mkv"
+            title_url(&t, Path::new("/d/NDISC")),
+            "/d/NDISC/STREAM/a.mkv"
         );
     }
 

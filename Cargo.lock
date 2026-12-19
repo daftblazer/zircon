@@ -3807,6 +3807,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ndu-core"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3858,6 +3868,28 @@ name = "noop_proc_macro"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0676bb32a98c1a483ce53e500a81ad9c3d5b3f7c920c28c24e9cb0980d0b5bc8"
+
+[[package]]
+name = "novadisc-media"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "novadisc-protocol",
+ "serde",
+ "serde_json",
+ "sha1",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "novadisc-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "toml",
+]
 
 [[package]]
 name = "num-bigint"
@@ -4341,16 +4373,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "odu-core"
-version = "0.1.0"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4365,28 +4387,6 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
-
-[[package]]
-name = "opendisc-media"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "opendisc-protocol",
- "serde",
- "serde_json",
- "sha1",
- "thiserror 2.0.21",
- "toml",
-]
-
-[[package]]
-name = "opendisc-protocol"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "toml",
-]
 
 [[package]]
 name = "orbclient"
@@ -7994,7 +7994,7 @@ dependencies = [
  "anyhow",
  "clap",
  "libc",
- "opendisc-protocol",
+ "novadisc-protocol",
  "serde",
  "serde_json",
  "tempfile",
@@ -8012,7 +8012,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "libc",
- "opendisc-protocol",
+ "novadisc-protocol",
  "serde",
  "serde_json",
  "sha1",
@@ -8045,6 +8045,7 @@ dependencies = [
  "blake3",
  "fuser",
  "libc",
+ "novadisc-media",
  "serde",
  "tempfile",
  "thiserror 2.0.21",
@@ -8056,7 +8057,7 @@ name = "zircon-launch"
 version = "0.1.0"
 dependencies = [
  "libc",
- "opendisc-protocol",
+ "novadisc-protocol",
  "serde",
  "serde_json",
  "sha1",
@@ -8075,7 +8076,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "libc",
- "opendisc-media",
+ "novadisc-media",
  "serde",
  "tempfile",
  "tokio",
@@ -8090,7 +8091,7 @@ dependencies = [
  "gilrs",
  "libc",
  "libmpv2",
- "opendisc-protocol",
+ "novadisc-protocol",
  "png 0.18.1",
  "slint",
  "toml",
@@ -8132,7 +8133,7 @@ dependencies = [
  "iced_test",
  "image",
  "libc",
- "opendisc-protocol",
+ "novadisc-protocol",
  "regex",
  "sdl3-sys",
  "serde",
@@ -8153,7 +8154,7 @@ dependencies = [
  "libc",
  "minisign",
  "minisign-verify",
- "opendisc-protocol",
+ "novadisc-protocol",
  "serde",
  "serde_json",
  "sha2",
@@ -8170,7 +8171,7 @@ name = "zircon-video"
 version = "0.1.0"
 dependencies = [
  "libmpv2",
- "odu-core",
+ "ndu-core",
  "slint",
  "slint-build",
  "zircon-player-kit",

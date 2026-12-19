@@ -276,11 +276,12 @@ fn list_game(game: &Path) -> Result<Vec<Entry>, (String, io::Error)> {
     Ok(out)
 }
 
-/// The fingerprint of a disc: a hash of `opendisc.toml`'s bytes and every `game/` path and size.
+/// The fingerprint of a disc: a hash of the manifest's bytes and every `game/` path and size.
 /// Cheap (no file is read), and any change to the manifest or the files' set or sizes changes it.
 pub fn fingerprint(disc: &Path) -> io::Result<String> {
     let mut h = blake3::Hasher::new();
-    let manifest = fs::read(disc.join("opendisc.toml"))?;
+    let manifest =
+        fs::read(novadisc_media::manifest::game_manifest(disc).ok_or(io::ErrorKind::NotFound)?)?;
     h.update(&(manifest.len() as u64).to_le_bytes());
     h.update(&manifest);
     let files = list_game(&disc.join(GAME)).map_err(|(_, e)| e)?;
@@ -362,7 +363,7 @@ mod tests {
 
     fn disc(root: &Path, game_file: &str) {
         fs::create_dir_all(root.join("game/sub")).unwrap();
-        fs::write(root.join("opendisc.toml"), "opendisc = 1\n").unwrap();
+        fs::write(root.join("novadisc.toml"), "novadisc = 1\n").unwrap();
         fs::write(root.join("game/run.sh"), "#!/bin/sh\n").unwrap();
         fs::write(root.join("game/sub/data.bin"), game_file).unwrap();
     }

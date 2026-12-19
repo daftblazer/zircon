@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use opendisc_protocol::{Command, Event, GameConfig};
+use novadisc_protocol::{Command, Event, GameConfig};
 use tokio::time::Instant;
 use zircon_launch::{GameSession, LaunchOptions, Program, SessionMsg};
 

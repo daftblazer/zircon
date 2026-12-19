@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 cargo build -q --release -p zircon-ui -p zircon-video || exit 2
 export SDL_AUDIO_DRIVER=dummy
 DISC=target/test-discs/synthetic
-[ -f $DISC/ODISC/STREAM/ep01.mkv ] || tests/make-video-test-disc.sh 20 >/dev/null || exit 2
+[ -f $DISC/NDISC/STREAM/ep01.mkv ] || tests/make-video-test-disc.sh 20 >/dev/null || exit 2
 python3 -I -c 'import evdev' 2>/dev/null || { echo "python-evdev is missing"; exit 2; }
 [ -w /dev/uinput ] || { echo "/dev/uinput isn't writable"; exit 2; }
 
@@ -21,7 +21,7 @@ SHOTS=$(realpath -m "${1:-$W/shots}")
 mkdir -p "$SHOTS" "$W/media" "$W/data"
 LOG=$W/shell.log
 fails=0
-DISC_ID=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' $DISC/ODISC/disc.json)
+DISC_ID=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' $DISC/NDISC/disc.json)
 
 mkfifo "$W/pad"
 python3 -I tests/uinput-pad.py "$W/pad" &

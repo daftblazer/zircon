@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["backend/saves", "backend/input", "backend/media", "backend/launch", "backend/install", "backend/console", "backend/cli", "backend/updates", "ui", "tools/zircon-repo", "video/player-kit", "video/player"]
-exclude = ["opendisc"]
+exclude = ["novadisc"]
 
 [workspace.package]
 edition = "2024"
@@ -9,16 +9,16 @@ version = "0.1.0"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
-opendisc-protocol = { path = "opendisc/crates/protocol" }
+novadisc-protocol = { path = "novadisc/crates/protocol" }
 zircon-launch = { path = "backend/launch" }
 zircon-install = { path = "backend/install" }
-opendisc-media = { path = "opendisc/crates/media" }
+novadisc-media = { path = "novadisc/crates/media" }
 zircon-media = { path = "backend/media" }
 zircon-saves = { path = "backend/saves" }
 zircon-input = { path = "backend/input", default-features = false }
 zircon-console = { path = "backend/console" }
 zircon-updates = { path = "backend/updates" }
-odu-core = { path = "opendisc/video/odu-core" }
+ndu-core = { path = "novadisc/video/ndu-core" }
 zircon-player-kit = { path = "video/player-kit" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

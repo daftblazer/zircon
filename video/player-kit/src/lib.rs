@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use libmpv2::Mpv;
 use libmpv2::render::RenderContext;
-use opendisc_protocol::{Command, Event, GameConfig, PROTOCOL};
+use novadisc_protocol::{Command, Event, GameConfig, PROTOCOL};
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
 
 pub use input::Button;

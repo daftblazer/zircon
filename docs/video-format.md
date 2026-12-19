@@ -1,37 +1,37 @@
 # Video discs
 
-The video disc format Zircon plays (`ODISC/disc.json`, Blu-ray-style menus, Matroska video).
+The video disc format Zircon plays (`NDISC/disc.json`, Blu-ray-style menus, Matroska video).
 
 Format version **`0.1-dev`** (experimental, no compatibility promises). Authoring apps such as Spindle
 export it.
 
-- **Exact format:** `video/schema/disc.schema.json`, generated from the `odu-core` structs
-  (`video/odu-core/src/manifest.rs`); a test fails if it's stale.
-- **Examples:** `video/test-discs/synthetic/ODISC/disc.json` (top menu, episodes, Setup, pop-up,
+- **Exact format:** `video/schema/disc.schema.json`, generated from the `ndu-core` structs
+  (`video/ndu-core/src/manifest.rs`); a test fails if it's stale.
+- **Examples:** `video/test-discs/synthetic/NDISC/disc.json` (top menu, episodes, Setup, pop-up,
   a trimmed Play All; Zircon's `tests/make-video-test-disc.sh` makes its media) and
-  `video/test-discs/series-13/ODISC/disc.json` (a 13-episode season, manifest only).
+  `video/test-discs/series-13/NDISC/disc.json` (a 13-episode season, manifest only).
 
 ## Layout
 
-A UDF disc (or any drive) with one `/ODISC` folder, which doesn't collide with `BDMV`/`VIDEO_TS`:
+A UDF disc (or any drive) with one `/NDISC` folder, which doesn't collide with `BDMV`/`VIDEO_TS`:
 
 ```
-/ODISC/disc.json    manifest
-/ODISC/STREAM/      Matroska titles
-/ODISC/MENU/        menu backgrounds, looping clips
-/ODISC/ART/         images (backgrounds, button art)
-/ODISC/FONT/        fonts
+/NDISC/disc.json    manifest
+/NDISC/STREAM/      Matroska titles
+/NDISC/MENU/        menu backgrounds, looping clips
+/NDISC/ART/         images (backgrounds, button art)
+/NDISC/FONT/        fonts
 ```
 
-Paths in `disc.json` are relative to `/ODISC`.
+Paths in `disc.json` are relative to `/NDISC`.
 
 ## What's in `disc.json`
 
 | Field | What it is |
 | --- | --- |
-| `odu` | Format version (`"0.1-dev"`). |
+| `ndu` | Format version (`"0.1-dev"`). |
 | `id`, `title` | The disc's UUID and name. A player keys resume and watched state by `id`, so it must survive reburns. |
-| `profile` | Optional: `"ODV 1.0"` says the disc uses only that profile's codecs (below), so any player of that profile plays it. A player refuses a profile it doesn't support, up front. |
+| `profile` | Optional: `"NDV 1.0"` says the disc uses only that profile's codecs (below), so any player of that profile plays it. A player refuses a profile it doesn't support, up front. |
 | `requires` | Codecs and features beyond the baseline: `codec:hevc`, `feature:...`. A player refuses a disc with an entry it doesn't know, up front. |
 | `titles` | Map of title id → `{name, number?, playlist: [{file, in?, out?}], on_end?, events?, popup?}`. Playlist items play gaplessly as one timeline (Play All, cuts). `popup` is the title's own pop-up scene (else the disc's). |
 | `groups` | Sagas, seasons: used by the automatic menu. |
@@ -54,21 +54,21 @@ long as the disc says which ones a player must have:
 | **Baseline**: every player plays them; never listed | video `av1`; audio `flac`, `opus`, `lpcm`; subtitles `srt`, `ass`, `pgs`, `vobsub` |
 | **Declared**: `"requires": ["codec:hevc", ...]` | video `hevc`, `h264`, `vp9`, `mpeg2`; audio `aac`, `ac3`, `eac3`, `dts`, `truehd` |
 
-The list is `video/odu-core/src/registry.rs` (with each codec's Matroska `CodecID`).
+The list is `video/ndu-core/src/registry.rs` (with each codec's Matroska `CodecID`).
 
 - **Profiles** name a set of codecs a player supports, so players and discs can say which
-  generation they are (2026-11-04). **ODV 1.0** is the baseline above: AV1; FLAC, Opus,
-  LPCM; SRT, ASS, PGS, VobSub. A later ODV 2.0 (say AV2 and a newer audio codec) is a new
-  profile: an ODV 1.0 player refuses a `"profile": "ODV 2.0"` disc up front.
+  generation they are (2026-11-04). **NDV 1.0** is the baseline above: AV1; FLAC, Opus,
+  LPCM; SRT, ASS, PGS, VobSub. A later NDV 2.0 (say AV2 and a newer audio codec) is a new
+  profile: an NDV 1.0 player refuses a `"profile": "NDV 2.0"` disc up front.
 - **A standard disc** uses only baseline codecs, so its `requires` is empty and it plays on every
-  OpenDisc player, including one built with open codecs only; it says `"profile": "ODV 1.0"`.
-  `opendisc-maker check --standard` says whether a disc is one.
+  NovaDisc player, including one built with open codecs only; it says `"profile": "NDV 1.0"`.
+  `novadisc-maker check --standard` says whether a disc is one.
 - **Any other disc** works like a burned MKV: H.264, HEVC, AC-3, whatever its author likes, on
   any player that has those decoders.
 - **Players refuse up front.** Before showing the menu, the player checks every `requires` entry
-  against the decoders it actually has (opendisc-video asks its mpv), and shows which are
+  against the decoders it actually has (novadisc-video asks its mpv), and shows which are
   missing: "This disc needs hevc, which this player can't play". Never a failure mid-episode.
-- **The streams must match.** `opendisc-maker` reads each MKV's tracks (playlists and menu
+- **The streams must match.** `novadisc-maker` reads each MKV's tracks (playlists and menu
   loops): `check` reports a codec that isn't baseline and isn't in `requires` as an error, and
   `requires <disc> --write` sets `requires` to exactly what the streams use (`new-video` does it
   by itself). The player doesn't read the streams before playing: on a BD-R that would be a seek

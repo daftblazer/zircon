@@ -8,7 +8,7 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use opendisc_protocol::{Command, Event, GameConfig, MAX_LINE, PROTOCOL};
+use novadisc_protocol::{Command, Event, GameConfig, MAX_LINE, PROTOCOL};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use tokio::net::unix::OwnedWriteHalf;
@@ -188,7 +188,7 @@ impl GameSession {
             .arg(&config_path)
             .arg("--control")
             .arg(&socket_path)
-            .env("OPENDISC_PROTOCOL", PROTOCOL.to_string());
+            .env("NOVADISC_PROTOCOL", PROTOCOL.to_string());
         let (pid, tx, rx) = spawn(cmd, program, &opts, None).inspect_err(|_| {
             let _ = std::fs::remove_file(&socket_path);
             let _ = std::fs::remove_file(&config_path);

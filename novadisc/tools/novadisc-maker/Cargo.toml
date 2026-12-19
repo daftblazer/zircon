@@ -1,0 +1,18 @@
+[package]
+name = "novadisc-maker"
+description = "Builds and checks NovaDisc media: game discs from disc kits, video discs, memory cards"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+novadisc-media.workspace = true
+anyhow.workspace = true
+ndu-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap = { version = "4", features = ["derive"] }
+png = "0.18"
+
+[dev-dependencies]
+tempfile.workspace = true
