@@ -306,8 +306,8 @@ pub fn run(
         "game-start",
     ]) {
         let mut s = session_of("inserted", work, 6, look, log);
-        st.strip(&mut s, "disc-out", &[change(0, |a| pull_disc(a))], 420);
-        st.strip(&mut s, "disc-in", &[change(0, |a| put_disc(a))], 420);
+        st.strip(&mut s, "disc-out", &[change(0, pull_disc)], 420);
+        st.strip(&mut s, "disc-in", &[change(0, put_disc)], 420);
         st.strip(&mut s, "pill-card-in", &[change(0, |a| card(a, true))], 420);
         st.strip(
             &mut s,

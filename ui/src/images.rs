@@ -1,10 +1,15 @@
 //! Pictures from disc and card (title art, disc labels, save icons). They are decoded and shrunk
 //! off the UI thread (a label is a 2835 px picture), then handed to iced ready to draw.
+//!
+//! A disc's pictures are big files on a slow drive (a 4K backdrop is over 30 MB), so each file is
+//! read once whatever is made of it, and what is made is kept, shrunk, in Zircon's cache: the
+//! next time the disc goes in its screen needs no reads from it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use iced::widget::image::Handle;
+use image::DynamicImage;
 
 #[derive(Debug, Clone)]
 enum Entry {
@@ -28,19 +33,27 @@ pub type Decoded = (u32, u32, Vec<u8>);
 
 /// Decodes `path` and shrinks it to at most `max` px on its longest side.
 pub fn decode(path: &Path, max: u32) -> Option<Decoded> {
-    let img = image::open(path).ok()?;
-    let img = if img.width().max(img.height()) > max {
+    Some(shrunk(&image::open(path).ok()?, max))
+}
+
+fn shrunk(img: &DynamicImage, max: u32) -> Decoded {
+    let rgba = if img.width().max(img.height()) > max {
         img.resize(max, max, image::imageops::FilterType::Triangle)
+            .to_rgba8()
     } else {
-        img
+        img.to_rgba8()
     };
-    let rgba = img.to_rgba8();
-    Some((rgba.width(), rgba.height(), rgba.into_raw()))
+    (rgba.width(), rgba.height(), rgba.into_raw())
 }
 
 /// A disc label: decoded, shrunk to `LABEL_PX` and cut to a disc.
+#[cfg(feature = "walk")]
 pub fn decode_label(path: &Path) -> Option<Decoded> {
-    let (w, h, px) = decode(path, LABEL_PX)?;
+    label(&image::open(path).ok()?)
+}
+
+fn label(img: &DynamicImage) -> Option<Decoded> {
+    let (w, h, px) = shrunk(img, LABEL_PX);
     let mut img = image::RgbaImage::from_raw(w, h, px)?;
     circle_crop(&mut img);
     Some((w, h, img.into_raw()))
@@ -69,8 +82,12 @@ pub fn blur_key(path: &Path) -> PathBuf {
 
 /// The art behind a disc's screens: the label shrunk hard, blurred and darkened once when it is
 /// loaded, cut to the screen's shape; the GPU upscales it, which is half of the blur.
+#[cfg(feature = "walk")]
 pub fn decode_blurred(path: &Path) -> Option<Decoded> {
-    let img = image::open(path).ok()?;
+    Some(blurred(&image::open(path).ok()?))
+}
+
+fn blurred(img: &DynamicImage) -> Decoded {
     // A 16:9 piece of the middle, 112 px wide.
     let (w, h) = (img.width(), img.height());
     let (cw, ch) = if w * 9 > h * 16 {
@@ -91,7 +108,7 @@ pub fn decode_blurred(path: &Path) -> Option<Decoded> {
             *c = (v * 0.6).clamp(0.0, 255.0) as u8;
         }
     }
-    Some((blurred.width(), blurred.height(), blurred.into_raw()))
+    (blurred.width(), blurred.height(), blurred.into_raw())
 }
 
 /// The key a backdrop's soft ground is kept under (not a real path).
@@ -111,8 +128,12 @@ const BACKDROP_DIM: f32 = 0.55;
 
 /// A disc's backdrop as the ground of a screen: shrunk first (the file is a 4K picture), lightly
 /// blurred and dimmed.
+#[cfg(feature = "walk")]
 pub fn decode_backdrop(path: &Path) -> Option<Decoded> {
-    let img = image::open(path).ok()?;
+    Some(backdrop(&image::open(path).ok()?))
+}
+
+fn backdrop(img: &DynamicImage) -> Decoded {
     let small = img
         .resize(
             BACKDROP_PX,
@@ -133,7 +154,156 @@ pub fn decode_backdrop(path: &Path) -> Option<Decoded> {
         }
         p.0[3] = 255;
     }
-    Some((soft.width(), soft.height(), soft.into_raw()))
+    (soft.width(), soft.height(), soft.into_raw())
+}
+
+/// What is made of a picture file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    /// The picture, shrunk to at most this many px.
+    Plain(u32),
+    /// A disc label, cut to a disc.
+    Label,
+    /// A label's blurred ground.
+    Blurred,
+    /// A backdrop's soft ground.
+    Backdrop,
+}
+
+impl Kind {
+    /// The key the result is kept under.
+    pub fn key(self, path: &Path) -> PathBuf {
+        match self {
+            Kind::Plain(_) | Kind::Label => path.to_path_buf(),
+            Kind::Blurred => blur_key(path),
+            Kind::Backdrop => backdrop_key(path),
+        }
+    }
+
+    fn tag(self) -> String {
+        match self {
+            Kind::Plain(max) => format!("plain{max}"),
+            Kind::Label => format!("label{LABEL_PX}"),
+            Kind::Blurred => "blurred".into(),
+            Kind::Backdrop => format!("soft{BACKDROP_PX}"),
+        }
+    }
+
+    fn make(self, img: &DynamicImage) -> Option<Decoded> {
+        match self {
+            Kind::Plain(max) => Some(shrunk(img, max)),
+            Kind::Label => label(img),
+            Kind::Blurred => Some(blurred(img)),
+            Kind::Backdrop => Some(backdrop(img)),
+        }
+    }
+}
+
+/// Bumped when what a [`Kind`] makes changes, so older cached pictures are not used.
+const CACHE_VERSION: u32 = 1;
+/// How many cached pictures are kept (a disc has three or four): the oldest go first.
+const CACHE_KEEP: usize = 96;
+
+/// Makes `kinds` of the picture at `path`: from the cache where they are there, else from one
+/// read of the file (the made pictures then go into the cache). Blocking: run it off the UI
+/// thread.
+pub fn make(path: &Path, kinds: &[Kind]) -> Vec<(PathBuf, Option<Decoded>)> {
+    make_in(cache_root().as_deref(), path, kinds)
+}
+
+fn make_in(cache: Option<&Path>, path: &Path, kinds: &[Kind]) -> Vec<(PathBuf, Option<Decoded>)> {
+    let mut out = Vec::new();
+    let mut missing = Vec::new();
+    for &k in kinds {
+        let file = cache.and_then(|c| cache_file(c, path, k));
+        match file.as_deref().and_then(read_cached) {
+            Some(d) => out.push((k.key(path), Some(d))),
+            None => missing.push((k, file)),
+        }
+    }
+    if missing.is_empty() {
+        return out;
+    }
+    let img = image::open(path).ok();
+    for (k, file) in missing {
+        let d = img.as_ref().and_then(|i| k.make(i));
+        if let (Some(d), Some(f)) = (&d, &file) {
+            write_cached(f, d);
+        }
+        out.push((k.key(path), d));
+    }
+    if let Some(c) = cache {
+        prune(c);
+    }
+    out
+}
+
+fn cache_root() -> Option<PathBuf> {
+    let dir = zircon_launch::dirs::cache_dir().join("ui-art");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// The cache file of `kind` made of `path`: named by the file's name, size and time (a disc's
+/// files never change, and the place a disc is mounted at does), not by its contents, which
+/// would mean reading it.
+fn cache_file(cache: &Path, path: &Path, kind: Kind) -> Option<PathBuf> {
+    let m = std::fs::metadata(path).ok()?;
+    let time = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    // FNV-1a: the same name in every build (the std hasher may change between Rust versions).
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let name = path.file_name()?.to_string_lossy();
+    let key = format!("{name}|{}|{time}|{}|{CACHE_VERSION}", m.len(), kind.tag());
+    for b in key.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+    }
+    Some(cache.join(format!("{h:016x}.png")))
+}
+
+fn read_cached(file: &Path) -> Option<Decoded> {
+    let img = image::open(file).ok()?.to_rgba8();
+    Some((img.width(), img.height(), img.into_raw()))
+}
+
+fn write_cached(file: &Path, (w, h, px): &Decoded) {
+    use image::ImageEncoder;
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    let tmp = file.with_extension("part");
+    let ok = std::fs::File::create(&tmp).ok().is_some_and(|f| {
+        PngEncoder::new_with_quality(
+            std::io::BufWriter::new(f),
+            CompressionType::Fast,
+            FilterType::Adaptive,
+        )
+        .write_image(px, *w, *h, image::ExtendedColorType::Rgba8)
+        .is_ok()
+    });
+    if !ok || std::fs::rename(&tmp, file).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// Keeps the newest `CACHE_KEEP` cached pictures.
+fn prune(cache: &Path) {
+    let Ok(rd) = std::fs::read_dir(cache) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    if files.len() <= CACHE_KEEP {
+        return;
+    }
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    for (_, p) in files.drain(CACHE_KEEP..) {
+        let _ = std::fs::remove_file(p);
+    }
 }
 
 impl Images {
@@ -145,6 +315,11 @@ impl Images {
     /// The blurred ground of the label at `path`, once it is ready.
     pub fn blurred(&self, path: &Path) -> Option<Handle> {
         self.get(&blur_key(path))
+    }
+
+    /// Whether `key` was asked for and isn't decoded yet.
+    pub fn pending(&self, key: &Path) -> bool {
+        matches!(self.map.get(key), Some(Entry::Pending))
     }
 
     /// The picture, once it is decoded.
@@ -210,6 +385,38 @@ mod tests {
         let (w, h, px) = decode(&p, 100).unwrap();
         assert_eq!((w, h), (100, 50));
         assert_eq!(px.len(), (w * h * 4) as usize);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn made_pictures_come_back_from_the_cache() {
+        let dir = std::env::temp_dir().join(format!("zircon-ui-cache-{}", std::process::id()));
+        let cache = dir.join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        let p = dir.join("label.png");
+        image::RgbaImage::from_pixel(1000, 1000, image::Rgba([200, 20, 30, 255]))
+            .save(&p)
+            .unwrap();
+        let kinds = [Kind::Blurred, Kind::Label];
+        let first = make_in(Some(&cache), &p, &kinds);
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].0, blur_key(&p));
+        assert_eq!(first[1].0, p);
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 2);
+        // The source is gone: both come from the cache, the same pixels.
+        let moved = dir.join("moved.png");
+        std::fs::rename(&p, &moved).unwrap();
+        assert!(
+            make_in(Some(&cache), &p, &kinds)
+                .iter()
+                .all(|(_, d)| d.is_none())
+        );
+        std::fs::rename(&moved, &p).unwrap();
+        let again = make_in(Some(&cache), &p, &kinds);
+        for ((ka, a), (kb, b)) in first.iter().zip(&again) {
+            assert_eq!(ka, kb);
+            assert_eq!(a, b);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

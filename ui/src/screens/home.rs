@@ -726,26 +726,56 @@ fn disc_pane<'a>(cx: &Cx, d: &DiscPane<'_>) -> El<'a> {
     let (u, t) = (cx.u, &cx.look);
     // Positions and sizes from the design's mock-up (1920 x 1080, one px = one u).
     let (title_y, title_h) = (300.0 * u + d.rise, 250.0 * u);
-    let title: El<'a> = match &d.art {
-        Some(a) => container(
-            image(a.clone())
-                .width(900.0 * u)
-                .height(title_h)
-                .content_fit(ContentFit::Contain)
-                .opacity(t.fade),
-        )
-        .width(900.0 * u)
-        .height(title_h)
-        .into(),
-        None => container(txt_w(
+    // The title's picture; until it is read (or without one) the title in words. A picture that
+    // comes late fades in over the words instead of swapping with them.
+    let shown = motion::track(
+        cx.win,
+        motion::key(&"disc-title-art"),
+        if d.art.is_some() { 1.0 } else { 0.0 },
+        cx.now,
+        motion::SCREEN_MS,
+        Ease::OutCubic,
+    );
+    let words = |op: f32| -> El<'a> {
+        container(txt_w(
             elide(d.title, 64.0 * u, cx.w - 400.0 * u),
             64.0 * u,
-            t.text,
+            with_alpha(t.text, t.text.a * op),
             Weight::Semi,
         ))
         .height(title_h)
         .align_y(Alignment::Center)
-        .into(),
+        .into()
+    };
+    let title: El<'a> = match &d.art {
+        Some(a) => {
+            let pic: El<'a> = container(
+                image(a.clone())
+                    .width(900.0 * u)
+                    .height(title_h)
+                    .content_fit(ContentFit::Contain)
+                    .opacity(t.fade * shown),
+            )
+            .width(900.0 * u)
+            .height(title_h)
+            .into();
+            if shown < 1.0 {
+                layers_sized(
+                    900.0 * u,
+                    title_h,
+                    vec![
+                        container(words(1.0 - shown))
+                            .width(900.0 * u)
+                            .align_x(Alignment::Center)
+                            .into(),
+                        pic,
+                    ],
+                )
+            } else {
+                pic
+            }
+        }
+        None => words(1.0),
     };
     let mut l: Vec<El> = vec![centred_at(cx, title_y, title)];
     let under_y = title_y + title_h;

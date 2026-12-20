@@ -1812,6 +1812,12 @@ impl Console {
             label,
             backdrop,
         } = disc_art(&m.root);
+        // In the order the screen shows them (title, ground, label).
+        let pictures: Vec<PathBuf> = [&art, &backdrop, &label]
+            .into_iter()
+            .flatten()
+            .map(PathBuf::from)
+            .collect();
         self.send(Ui::Loading {
             title: manifest.title.clone(),
             art,
@@ -1838,6 +1844,10 @@ impl Console {
         let installs = self.installs();
         self.check_wanted(m, manifest, &plan, &fingerprint)?;
         if !installs.is_current(&manifest.id.save_folder(), &fingerprint) {
+            // The disc's pictures are read before the copy starts: an optical drive asked for
+            // two files at once reads both slowly, and the screen waits for its pictures. Read
+            // here, they come to the screen from memory.
+            let _ = tokio::task::spawn_blocking(move || read_ahead(&pictures)).await;
             self.begin_install(m, manifest, &plan, fingerprint);
             self.send(Ui::Installing {
                 title: manifest.title.clone(),
@@ -2993,6 +3003,16 @@ fn disc_art(root: &Path) -> DiscArt {
         art,
         label,
         backdrop,
+    }
+}
+
+/// Reads `files` once, so that they are in memory (the page cache) for whoever reads them next.
+fn read_ahead(files: &[PathBuf]) {
+    let mut buf = vec![0u8; 1 << 20];
+    for f in files {
+        if let Ok(mut file) = std::fs::File::open(f) {
+            while matches!(std::io::Read::read(&mut file, &mut buf), Ok(n) if n > 0) {}
+        }
     }
 }
 

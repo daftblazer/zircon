@@ -47,6 +47,8 @@ pub enum Message {
     WindowResized(window::Id, Size),
     /// A picture decoded off-thread.
     Image(PathBuf, Option<Decoded>),
+    /// What one read of a disc picture made (see [`images::make`]).
+    Images(Vec<(PathBuf, Option<Decoded>)>),
     /// What the input service said, asked for off-thread.
     #[cfg_attr(feature = "walk", allow(dead_code))]
     Input(Box<InputSnapshot>),
@@ -283,6 +285,9 @@ pub struct App {
     booting: bool,
     /// The backend has been told the insert screen is up (`ui-ready`: a new system proved itself).
     ready_sent: bool,
+    /// A disc was read and its screen waits (on the "Reading the disc" screen) for its pictures,
+    /// so that it arrives whole, not picture by picture; since when.
+    art_wait: Option<(Instant, ArtWait)>,
     pub memory: Memory,
     pub scene: Scene,
     shown: Screen,
@@ -323,6 +328,24 @@ const FADE_MS: f32 = motion::SCREEN_MS;
 /// Frames keep coming this long after a message (the time a new animation needs to be seen by
 /// `view`, which is where keyed animations start).
 const SETTLE_MS: f32 = 120.0;
+/// What waits for a disc's pictures (see `App::art_wait`).
+#[derive(Debug)]
+enum ArtWait {
+    /// The insert screen with the disc.
+    Insert,
+    /// The loading screen (the disc installs or starts at once): its title and pictures.
+    Loading {
+        title: String,
+        art: Option<PathBuf>,
+        label: Option<PathBuf>,
+        backdrop: Option<PathBuf>,
+    },
+}
+
+/// The longest a disc's screen waits for its pictures (read from the disc the first time, from
+/// the cache after that): long, as the screen should come up whole; only a drive that can't read
+/// them makes it come up without them (they fade in if they come later).
+const ART_WAIT_MS: f32 = 10_000.0;
 
 /// The loading screen kept on the screen while a game's first window comes up (see
 /// `input_link::hold_screen`): until the game draws, then a short fade to black.
@@ -390,6 +413,7 @@ impl App {
             in_first_boot: false,
             booting: opts.boot,
             ready_sent: false,
+            art_wait: None,
             memory: Memory::default(),
             scene: Scene::None,
             shown: Screen::Blank,
@@ -595,6 +619,7 @@ impl App {
             Message::Tick(at) => {
                 self.now = at.max(self.now);
                 crate::frames::tick(self.now);
+                self.step_art_wait();
                 let held = self.step_hold();
                 self.step_quit();
                 Task::batch([held, self.tick()])
@@ -606,6 +631,7 @@ impl App {
                 self.imgs.finish(&path, d);
                 Task::none()
             }
+            Message::Images(done) => self.images_done(done),
             Message::Input(snap) => self.apply_input(*snap),
             Message::Nop => Task::none(),
             Message::Closed(id) => {
@@ -1076,6 +1102,7 @@ impl App {
     pub fn animating(&self) -> bool {
         let now = self.now;
         if self.fading.is_some()
+            || self.art_wait.is_some()
             || self.quit_fade.is_some()
             || self.toast.active()
             || motion::busy(now)
@@ -1105,7 +1132,7 @@ impl App {
 
     // ---- the console's states ----
 
-    fn want_image(&mut self, path: &Option<PathBuf>, max: u32, label: bool) -> Task<Message> {
+    fn want_image(&mut self, path: &Option<PathBuf>, max: u32) -> Task<Message> {
         let Some(p) = path else { return Task::none() };
         if !self.imgs.want(p) {
             return Task::none();
@@ -1114,62 +1141,155 @@ impl App {
         Task::perform(
             async move {
                 let q = p2.clone();
-                let d = tokio::task::spawn_blocking(move || {
-                    if label {
-                        images::decode_label(&q)
-                    } else {
-                        images::decode(&q, max)
-                    }
-                })
-                .await
-                .ok()
-                .flatten();
+                let d = tokio::task::spawn_blocking(move || images::decode(&q, max))
+                    .await
+                    .ok()
+                    .flatten();
                 (p2, d)
             },
             |(p, d)| Message::Image(p, d),
         )
     }
 
-    /// The blurred ground of a disc's label art, made off the UI thread once.
-    fn want_blurred(&mut self, path: &Option<PathBuf>) -> Task<Message> {
-        let Some(p) = path else { return Task::none() };
-        let key = images::blur_key(p);
-        if !self.imgs.want(&key) {
-            return Task::none();
+    /// A disc's pictures: the title, then the ground (the backdrop, or without one the label's
+    /// blur), then the label. One file at a time, each read once (an optical drive reads slowly,
+    /// and slower still when asked for two files at once), from the cache when it has them.
+    fn want_disc_art(
+        &mut self,
+        art: &Option<PathBuf>,
+        label: &Option<PathBuf>,
+        backdrop: &Option<PathBuf>,
+    ) -> Task<Message> {
+        use images::Kind;
+        let mut jobs = Vec::new();
+        self.art_job(&mut jobs, art, &[Kind::Plain(images::ART_PX)]);
+        if backdrop.is_some() {
+            self.art_job(&mut jobs, backdrop, &[Kind::Backdrop]);
+            self.art_job(&mut jobs, label, &[Kind::Label]);
+        } else {
+            self.art_job(&mut jobs, label, &[Kind::Blurred, Kind::Label]);
         }
-        let src = p.clone();
-        Task::perform(
-            async move {
-                let q = src.clone();
-                let d = tokio::task::spawn_blocking(move || images::decode_blurred(&q))
-                    .await
-                    .ok()
-                    .flatten();
-                (images::blur_key(&src), d)
-            },
-            |(p, d)| Message::Image(p, d),
-        )
+        Self::run_art_jobs(jobs)
     }
 
-    /// The soft ground of a disc's backdrop, made off the UI thread once (the file is a 4K PNG).
-    fn want_backdrop(&mut self, path: &Option<PathBuf>) -> Task<Message> {
-        let Some(p) = path else { return Task::none() };
-        let key = images::backdrop_key(p);
-        if !self.imgs.want(&key) {
-            return Task::none();
+    /// Adds the `kinds` of `path` not asked for yet to `jobs`.
+    fn art_job(
+        &mut self,
+        jobs: &mut Vec<(PathBuf, Vec<images::Kind>)>,
+        path: &Option<PathBuf>,
+        kinds: &[images::Kind],
+    ) {
+        let Some(p) = path else { return };
+        let ks: Vec<_> = kinds
+            .iter()
+            .copied()
+            .filter(|k| self.imgs.want(&k.key(p)))
+            .collect();
+        if !ks.is_empty() {
+            jobs.push((p.clone(), ks));
         }
-        let src = p.clone();
-        Task::perform(
-            async move {
-                let q = src.clone();
-                let d = tokio::task::spawn_blocking(move || images::decode_backdrop(&q))
-                    .await
-                    .ok()
-                    .flatten();
-                (images::backdrop_key(&src), d)
+    }
+
+    fn run_art_jobs(jobs: Vec<(PathBuf, Vec<images::Kind>)>) -> Task<Message> {
+        let mut t = Task::none();
+        for (p, ks) in jobs {
+            t = t.chain(Task::perform(
+                async move {
+                    tokio::task::spawn_blocking(move || images::make(&p, &ks))
+                        .await
+                        .unwrap_or_default()
+                },
+                Message::Images,
+            ));
+        }
+        t
+    }
+
+    /// Disc pictures are made: a backdrop that couldn't be read gives way to the label's blur,
+    /// and a disc screen waiting for its pictures may come up.
+    pub(crate) fn images_done(&mut self, done: Vec<(PathBuf, Option<Decoded>)>) -> Task<Message> {
+        let mut no_backdrop = false;
+        for (p, d) in done {
+            no_backdrop |= d.is_none() && p.to_string_lossy().ends_with("#soft");
+            self.imgs.finish(&p, d);
+        }
+        let mut jobs = Vec::new();
+        if no_backdrop {
+            let labels = [
+                self.ctx.disc.as_ref().and_then(|d| d.label.clone()),
+                self.ctx.label.clone(),
+            ];
+            for l in labels {
+                self.art_job(&mut jobs, &l, &[images::Kind::Blurred]);
+            }
+        }
+        self.step_art_wait();
+        Self::run_art_jobs(jobs)
+    }
+
+    /// Whether the disc that is in has its title and ground (or they couldn't be read).
+    fn disc_art_ready(&self) -> bool {
+        let (art, label, backdrop) = match &self.art_wait {
+            Some((
+                _,
+                ArtWait::Loading {
+                    art,
+                    label,
+                    backdrop,
+                    ..
+                },
+            )) => (art, label, backdrop),
+            _ => match &self.ctx.disc {
+                Some(d) => (&d.art, &d.label, &d.backdrop),
+                None => return true,
             },
-            |(p, d)| Message::Image(p, d),
-        )
+        };
+        let pending = |k: Option<PathBuf>| k.is_some_and(|k| self.imgs.pending(&k));
+        !pending(art.clone())
+            && !pending(backdrop.as_deref().map(images::backdrop_key))
+            && !pending(label.as_deref().map(images::blur_key))
+    }
+
+    /// The disc screen comes up once its pictures are ready, or after `ART_WAIT_MS` without
+    /// them (they then fade in as they arrive).
+    fn step_art_wait(&mut self) {
+        let Some((at, _)) = &self.art_wait else {
+            return;
+        };
+        if !self.disc_art_ready() && ms(self.now, *at) < ART_WAIT_MS {
+            return;
+        }
+        self.step_art_wait_now();
+        self.sync_scene();
+    }
+
+    /// The waiting disc screen comes up now.
+    fn step_art_wait_now(&mut self) {
+        match self.art_wait.take().map(|(_, w)| w) {
+            Some(ArtWait::Loading {
+                title,
+                art,
+                label,
+                backdrop,
+            }) => {
+                self.ctx.reading = false;
+                self.ctx.title = title;
+                self.ctx.art = art;
+                self.ctx.label = label;
+                self.ctx.backdrop = backdrop;
+            }
+            _ => self.show_insert(),
+        }
+    }
+
+    /// The insert screen (with the disc that is in, if one is) becomes the screen.
+    fn show_insert(&mut self) {
+        self.ctx.reading = false;
+        if self.base != Some(Screen::Insert) {
+            self.stack.clear();
+        }
+        self.base = Some(Screen::Insert);
+        self.picker_open = false;
     }
 
     fn set_look(&mut self) {
@@ -1232,6 +1352,18 @@ impl App {
         }
         let now = self.now;
         let mut tasks: Vec<Task<Message>> = Vec::new();
+        if !matches!(
+            ui,
+            Ui::InsertScreen { .. }
+                | Ui::Card { .. }
+                | Ui::Log { .. }
+                | Ui::CoreOutput { .. }
+                | Ui::Info { .. }
+                | Ui::Installing { .. }
+        ) {
+            // Something else took over before the disc's screen came up.
+            self.art_wait = None;
+        }
         if !self.ready_sent && !self.opts.walk && proves_the_system(&ui) {
             self.ready_sent = true;
             self.handle.act("ui-ready", "");
@@ -1245,7 +1377,12 @@ impl App {
                 if self.in_first_boot && self.base == Some(Screen::FirstBoot) {
                     self.ctx.card = card;
                 } else {
-                    self.ctx.reading = false;
+                    // Just read from the drive: the "Reading the disc" screen stays up until
+                    // the disc's pictures are ready, then its screen comes in whole.
+                    let wait = disc.is_some()
+                        && self.ctx.reading
+                        && self.base == Some(Screen::Loading)
+                        && self.stack.is_empty();
                     self.ctx.card = card;
                     self.ctx.disc = disc.map(|d| Disc {
                         title: d.title,
@@ -1255,18 +1392,16 @@ impl App {
                         wanted: d.wanted,
                     });
                     self.ctx.problem.clear();
-                    if self.base != Some(Screen::Insert) {
-                        self.stack.clear();
-                    }
-                    self.base = Some(Screen::Insert);
-                    self.picker_open = false;
                     let art = self.ctx.disc.as_ref().and_then(|d| d.art.clone());
                     let label = self.ctx.disc.as_ref().and_then(|d| d.label.clone());
                     let backdrop = self.ctx.disc.as_ref().and_then(|d| d.backdrop.clone());
-                    tasks.push(self.want_image(&art, images::ART_PX, false));
-                    tasks.push(self.want_image(&label, images::LABEL_PX, true));
-                    tasks.push(self.want_blurred(&label));
-                    tasks.push(self.want_backdrop(&backdrop));
+                    tasks.push(self.want_disc_art(&art, &label, &backdrop));
+                    if wait && !self.disc_art_ready() {
+                        self.art_wait = Some((now, ArtWait::Insert));
+                    } else {
+                        self.art_wait = None;
+                        self.show_insert();
+                    }
                 }
             }
             Ui::Card { card } => self.ctx.card = card,
@@ -1296,7 +1431,11 @@ impl App {
                 self.stack.clear();
             }
             Ui::Installing { title, done, total } => {
-                self.ctx.title = title;
+                match &mut self.art_wait {
+                    // The disc's screen isn't up yet: its title comes with its pictures.
+                    Some((_, ArtWait::Loading { title: t, .. })) => *t = title,
+                    _ => self.ctx.title = title,
+                }
                 self.ctx.installing = Some((done, total));
             }
             Ui::Loading {
@@ -1305,13 +1444,29 @@ impl App {
                 label,
                 backdrop,
             } => {
+                // Just read from the drive: "Reading the disc" stays up until the disc's
+                // pictures are ready, then its title and pictures come in together.
+                let wait = self.ctx.reading && self.base == Some(Screen::Loading);
+                let (art, label, backdrop) = (
+                    art.map(PathBuf::from),
+                    label.map(PathBuf::from),
+                    backdrop.map(PathBuf::from),
+                );
+                tasks.push(self.want_disc_art(&art, &label, &backdrop));
                 self.ctx.installing = None;
-                self.ctx.reading = false;
-                self.ctx.title = title;
-                self.ctx.art = art.map(PathBuf::from);
-                self.ctx.label = label.map(PathBuf::from);
-                self.ctx.backdrop = backdrop.map(PathBuf::from);
                 self.ctx.problem.clear();
+                self.art_wait = Some((
+                    now,
+                    ArtWait::Loading {
+                        title,
+                        art,
+                        label,
+                        backdrop,
+                    },
+                ));
+                if !wait || self.disc_art_ready() {
+                    self.step_art_wait_now();
+                }
                 self.base = Some(Screen::Loading);
                 self.stack.clear();
                 if self.hold.is_none() && !self.opts.walk && input_link::under_gamescope() {
@@ -1326,12 +1481,6 @@ impl App {
                         out: None,
                     });
                 }
-                let (art, label) = (self.ctx.art.clone(), self.ctx.label.clone());
-                let backdrop = self.ctx.backdrop.clone();
-                tasks.push(self.want_image(&art, images::ART_PX, false));
-                tasks.push(self.want_image(&label, images::LABEL_PX, true));
-                tasks.push(self.want_blurred(&label));
-                tasks.push(self.want_backdrop(&backdrop));
             }
             Ui::Problem { message } => {
                 self.ctx.installing = None;
@@ -1418,7 +1567,7 @@ impl App {
                 self.ctx.drives = drives;
                 self.ctx.loading_saves = false;
                 for i in icons {
-                    tasks.push(self.want_image(&i, images::ICON_PX, false));
+                    tasks.push(self.want_image(&i, images::ICON_PX));
                 }
             }
             Ui::Settings {
@@ -2325,6 +2474,8 @@ fn proves_the_system(ui: &Ui) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+    use std::time::Duration;
     use zircon_console::CardStatus;
 
     fn app() -> App {
@@ -2455,6 +2606,91 @@ mod tests {
         let a = app();
         assert_eq!(a.displayed(), Screen::Blank);
         assert!(matches!(a.scene, Scene::None));
+    }
+
+    /// A disc just read waits on "Reading the disc" for its pictures, then comes up whole; if the
+    /// pictures are slow it comes up anyway and they follow.
+    #[test]
+    fn a_read_disc_comes_up_with_its_pictures() {
+        let insert = || Ui::InsertScreen {
+            card: CardStatus::None,
+            disc: Some(zircon_console::InsertedDisc {
+                title: "Game".into(),
+                art: Some("/nonexistent/art/title.png".into()),
+                label: Some("/nonexistent/art/label.png".into()),
+                backdrop: Some("/nonexistent/art/backdrop.png".into()),
+                wanted: None,
+            }),
+            look: zircon_console::Look {
+                appearance: "dark".into(),
+                accent: "blue".into(),
+            },
+        };
+        let mut a = app();
+        let _ = a.apply_ui(Ui::Reading);
+        assert_eq!(a.displayed(), Screen::Loading);
+        let _ = a.apply_ui(insert());
+        assert_eq!(a.displayed(), Screen::Loading, "waits for the pictures");
+        assert!(a.art_wait.is_some() && a.ctx.reading);
+        // The title arrives; the ground hasn't: still waiting.
+        let title = PathBuf::from("/nonexistent/art/title.png");
+        let _ = a.images_done(vec![(title, Some((1, 1, vec![0; 4])))]);
+        assert_eq!(a.displayed(), Screen::Loading);
+        // No backdrop could be read: the label's blur is asked for in its place, then all is in.
+        let soft = images::backdrop_key(Path::new("/nonexistent/art/backdrop.png"));
+        let _ = a.images_done(vec![(soft, None)]);
+        let blur = images::blur_key(Path::new("/nonexistent/art/label.png"));
+        assert!(a.imgs.pending(&blur));
+        assert_eq!(a.displayed(), Screen::Loading);
+        let _ = a.images_done(vec![(blur, Some((1, 1, vec![0; 4])))]);
+        assert_eq!(a.displayed(), Screen::Insert);
+        assert!(a.art_wait.is_none() && !a.ctx.reading);
+
+        // Pictures that never come: the screen comes up after the wait.
+        let mut a = app();
+        let _ = a.apply_ui(Ui::Reading);
+        let _ = a.apply_ui(insert());
+        assert_eq!(a.displayed(), Screen::Loading);
+        a.now += Duration::from_millis(ART_WAIT_MS as u64 + 10);
+        a.step_art_wait();
+        assert_eq!(a.displayed(), Screen::Insert);
+    }
+
+    /// A disc that installs at once: "Reading the disc" until its title and ground are ready,
+    /// the install's progress kept meanwhile, then title, pictures and progress together.
+    #[test]
+    fn an_installing_disc_comes_up_with_its_pictures() {
+        let mut a = app();
+        let _ = a.apply_ui(Ui::Reading);
+        let _ = a.apply_ui(Ui::Loading {
+            title: "Game".into(),
+            art: Some("/nonexistent/art/title.png".into()),
+            label: Some("/nonexistent/art/label.png".into()),
+            backdrop: Some("/nonexistent/art/backdrop.png".into()),
+        });
+        let _ = a.apply_ui(Ui::Installing {
+            title: "Game".into(),
+            done: 1,
+            total: 10,
+        });
+        assert!(a.ctx.reading && a.ctx.title.is_empty() && a.ctx.art.is_none());
+        assert_eq!(a.ctx.installing, Some((1, 10)));
+        let title = PathBuf::from("/nonexistent/art/title.png");
+        let soft = images::backdrop_key(Path::new("/nonexistent/art/backdrop.png"));
+        let _ = a.images_done(vec![(title.clone(), Some((1, 1, vec![0; 4])))]);
+        assert!(a.ctx.reading);
+        let _ = a.images_done(vec![(soft, Some((1, 1, vec![0; 4])))]);
+        assert!(!a.ctx.reading && a.art_wait.is_none());
+        assert_eq!(a.ctx.title, "Game");
+        assert_eq!(a.ctx.art, Some(title));
+        assert_eq!(a.displayed(), Screen::Loading);
+        // Later progress goes straight to the screen.
+        let _ = a.apply_ui(Ui::Installing {
+            title: "Game".into(),
+            done: 2,
+            total: 10,
+        });
+        assert_eq!(a.ctx.installing, Some((2, 10)));
     }
 
     #[test]

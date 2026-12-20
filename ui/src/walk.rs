@@ -1140,23 +1140,26 @@ impl Session {
 
     /// Pictures are decoded here instead of by tasks; fades are done.
     fn after_update(&mut self) {
-        for p in self.app.pending_images() {
-            if p.to_string_lossy().ends_with("#soft") {
-                let src = PathBuf::from(p.to_string_lossy().trim_end_matches("#soft"));
-                self.app.imgs.finish(&p, images::decode_backdrop(&src));
-                continue;
+        // Several rounds: a backdrop that can't be read asks for the label's blur.
+        for _ in 0..3 {
+            let pending = self.app.pending_images();
+            if pending.is_empty() {
+                break;
             }
-            if p.to_string_lossy().ends_with("#blurred") {
-                let src = PathBuf::from(p.to_string_lossy().trim_end_matches("#blurred"));
-                self.app.imgs.finish(&p, images::decode_blurred(&src));
-                continue;
+            let mut done = Vec::new();
+            for p in pending {
+                let d = if let Some(src) = p.to_string_lossy().strip_suffix("#soft") {
+                    images::decode_backdrop(Path::new(src))
+                } else if let Some(src) = p.to_string_lossy().strip_suffix("#blurred") {
+                    images::decode_blurred(Path::new(src))
+                } else if p.file_name().is_some_and(|n| n == "label.png") {
+                    images::decode_label(&p)
+                } else {
+                    images::decode(&p, LABEL_PX)
+                };
+                done.push((p, d));
             }
-            let d = if p.file_name().is_some_and(|n| n == "label.png") {
-                images::decode_label(&p)
-            } else {
-                images::decode(&p, LABEL_PX)
-            };
-            self.app.imgs.finish(&p, d);
+            let _ = self.app.images_done(done);
         }
         self.app.settle();
     }
