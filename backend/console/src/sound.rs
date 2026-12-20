@@ -41,6 +41,8 @@ pub const HDMI_DEFAULT_VOLUME: u8 = 100;
 pub struct SoundSetup {
     pub wpctl: String,
     pub pw_dump: String,
+    /// Plays the speaker test's sound file.
+    pub pw_cat: String,
 }
 
 impl Default for SoundSetup {
@@ -48,6 +50,7 @@ impl Default for SoundSetup {
         SoundSetup {
             wpctl: "wpctl".into(),
             pw_dump: "pw-dump".into(),
+            pw_cat: "pw-cat".into(),
         }
     }
 }

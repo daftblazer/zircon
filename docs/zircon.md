@@ -302,6 +302,12 @@ profiles for). The console keeps both choices in `console.toml` (`volume`, `chan
 them at start-up once PipeWire answers, so they survive a restart whether or not WirePlumber
 restores them itself (switching the profile rebuilds the output, so the volume is set again after).
 
+**Test speakers** (`speakers.rs`) plays a sound from each speaker of the setup in use, one after the
+other, and shows the speaker's name while it plays: A again, leaving the screen or changing Channels
+stops it. The console writes one uncompressed file with the setup's channels (noise for the main
+speakers, a 50 Hz tone for the subwoofer) and `pw-cat` plays it, so it takes the way a game's sound
+takes. A name heard from another speaker is a receiver or cable mix-up.
+
 ## System update progress
 
 `zircon system stage` (root helper) copies the update package off the drive (checking its
@@ -360,7 +366,7 @@ or Tab on a keyboard) opens the menu: Settings, Save manager, Controllers and Re
 | Settings | What is in it |
 | --- | --- |
 | Display | resolution, refresh rate, variable refresh rate |
-| Sound | volume, channels |
+| Sound | volume, channels, speaker test |
 | Controllers | players, test, layouts |
 | Appearance | dark or light, accent colour |
 | System | language, time zone, what a disc that is in at start-up does, save manager, storage, update PIN, remote debugging |

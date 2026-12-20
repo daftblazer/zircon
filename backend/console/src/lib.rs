@@ -30,6 +30,7 @@ pub mod pin;
 pub mod players;
 pub mod power;
 pub mod sound;
+pub mod speakers;
 pub mod timezone;
 mod updates;
 
@@ -259,6 +260,11 @@ pub enum Ui {
         channels: Vec<sound::ChannelChoice>,
         channel: Option<String>,
     },
+    /// Settings > Sound > Test speakers: the speaker that should be heard now (empty: about to
+    /// start), or `None` when the test is over.
+    SpeakerTest {
+        speaker: Option<String>,
+    },
 }
 
 impl Ui {
@@ -453,6 +459,9 @@ pub enum Input {
     SetVolume(u8),
     /// Settings > Sound > Channels: a [`sound::Channels::id`].
     SetChannels(String),
+    /// Settings > Sound > Test speakers: start (`true`) or stop the test (answered with
+    /// `Ui::SpeakerTest`).
+    TestSpeakers(bool),
     /// Installing from media: `auto`, `ask` or `off`.
     SetUpdates(String),
     /// The answer to `Ui::UpdateAsk`.
@@ -738,6 +747,8 @@ pub struct Console {
     /// The sleep paused the game (it was running): waking resumes it.
     sleep_paused: bool,
     ui: mpsc::Sender<Ui>,
+    /// The speaker test that is playing (see [`speakers`]).
+    speaker_test: Option<speakers::SpeakerTest>,
     cards: Vec<CardMedium>,
     /// Plain drives and cards that need formatting (the save manager offers to format them).
     drives: Vec<Drive>,
@@ -979,6 +990,7 @@ pub async fn run(
         after_card: None,
         timezone,
         screen_sent: AtomicBool::new(false),
+        speaker_test: None,
         first_boot: false,
         first_boot_outputs: Vec::new(),
         first_boot_links: Vec::new(),
@@ -2159,6 +2171,7 @@ impl Console {
             Input::OpenSound => return self.show_sound().await,
             Input::SetVolume(v) => return self.set_volume(v).await,
             Input::SetChannels(id) => return self.set_channels(&id).await,
+            Input::TestSpeakers(on) => return self.test_speakers(on).await,
             Input::SetLanguage(id) => return self.set_language(&id).await,
             Input::SetTimezone(id) => return self.set_timezone(&id).await,
             Input::SetDisplayMode { output, mode } => {
@@ -2301,6 +2314,7 @@ impl Console {
             | Input::OpenSound
             | Input::SetVolume(_)
             | Input::SetChannels(_)
+            | Input::TestSpeakers(_)
             | Input::SetUpdates(_)
             | Input::UpdateAnswer(_)
             | Input::PinEntered(_)

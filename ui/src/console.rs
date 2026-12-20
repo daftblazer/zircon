@@ -202,7 +202,7 @@ impl Handle {
 /// `settings` `card` (arg: index or "cancel") `copy`/`move`/`delete`/`restore` (arg: JSON)
 /// `language` `appearance` `accent` `startup-disc` `play-disc` `not-now` `display` `display-apply` (arg: JSON
 /// {width, height, hz, vrr}; no size = Automatic) `display-keep` `display-revert` `sound`
-/// `volume` `channels` `updates` ...).
+/// `volume` `channels` `speaker-test` (arg: start or stop) `updates` ...).
 pub fn input_for(name: &str, arg: &str) -> Option<Input> {
     let json = || serde_json::from_str::<serde_json::Value>(arg).unwrap_or_default();
     let field = |v: &serde_json::Value, k: &str| {
@@ -237,6 +237,7 @@ pub fn input_for(name: &str, arg: &str) -> Option<Input> {
         "sound" => Input::OpenSound,
         "volume" => Input::SetVolume(arg.parse().unwrap_or(0)),
         "channels" => Input::SetChannels(arg_s()),
+        "speaker-test" => Input::TestSpeakers(arg == "start"),
         "updates" => Input::SetUpdates(arg_s()),
         "update-yes" => Input::UpdateAnswer(true),
         "update-no" => Input::UpdateAnswer(false),

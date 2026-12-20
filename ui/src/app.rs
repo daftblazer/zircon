@@ -557,6 +557,10 @@ impl App {
         self.depth = self.stack.len();
         let new = self.make_scene(want);
         let old = std::mem::replace(&mut self.scene, new);
+        // The speaker test belongs to its screen, however that is left (a disc may go in).
+        if matches!(old, Scene::Sound(_)) && self.ctx.sound.testing.take().is_some() {
+            self.handle.act("speaker-test", "stop");
+        }
         self.fading = match (&old, &self.scene) {
             (Scene::None, _) => None,
             // A question over the game leaves the way a dialog does (the window stays up for it).
@@ -1632,8 +1636,10 @@ impl App {
                     muted,
                     channels,
                     channel,
+                    testing: self.ctx.sound.testing.take(),
                 };
             }
+            Ui::SpeakerTest { speaker } => self.ctx.sound.testing = speaker,
             Ui::Log { .. } | Ui::CoreOutput { .. } => {}
             Ui::UpdateAsk {
                 question,

@@ -53,6 +53,8 @@ pub struct SoundInfo {
     pub muted: bool,
     pub channels: Vec<ChannelChoice>,
     pub channel: Option<String>,
+    /// The speaker test is on: the speaker heard now (empty: about to start).
+    pub testing: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -187,6 +189,7 @@ impl Ctx {
                 muted: false,
                 channels: Vec::new(),
                 channel: None,
+                testing: None,
             },
             settings: SettingsInfo {
                 updates: "auto".into(),

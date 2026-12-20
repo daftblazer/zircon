@@ -415,6 +415,7 @@ fn describe(u: &Ui) -> String {
         Ui::Sound {
             volume, channel, ..
         } => format!("SOUND: volume {volume:?}, channels {channel:?}"),
+        Ui::SpeakerTest { speaker } => format!("SPEAKER TEST: {speaker:?}"),
         Ui::Installer(v) => format!("INSTALLER: {}", v.phase),
     }
 }

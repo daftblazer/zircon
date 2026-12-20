@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{Console, Ui, display, sound};
+use super::{Console, Ui, display, sound, speakers};
 
 impl Console {
     // ---- display ----
@@ -231,6 +231,7 @@ impl Console {
 
     /// Settings > Sound > Channels: switches the HDMI output's profile and remembers it.
     pub(crate) async fn set_channels(&mut self, id: &str) {
+        self.stop_speaker_test().await;
         if let Some(c) = sound::Channels::from_id(id) {
             if self.cfg.sound.set_channels(c).await {
                 self.channels = Some(c.id().into());
@@ -249,6 +250,28 @@ impl Console {
             }
         }
         self.show_sound().await;
+    }
+
+    /// Settings > Sound > Test speakers: a sound from each speaker of the setup in use.
+    pub(crate) async fn test_speakers(&mut self, on: bool) {
+        self.stop_speaker_test().await;
+        if on {
+            // An output that isn't HDMI has no setup to read: left and right.
+            let channels = self.cfg.sound.output().await.current;
+            self.speaker_test = Some(speakers::SpeakerTest::start(
+                self.cfg.sound.pw_cat.clone(),
+                self.cfg.run_dir.join("speaker-test.wav"),
+                channels.unwrap_or(sound::Channels::Stereo),
+                self.ui.clone(),
+            ));
+        }
+    }
+
+    async fn stop_speaker_test(&mut self) {
+        if let Some(test) = self.speaker_test.take() {
+            test.stop().await;
+            self.send(Ui::SpeakerTest { speaker: None }).await;
+        }
     }
 
     /// At start-up: the remembered volume and channels, applied in the background once PipeWire

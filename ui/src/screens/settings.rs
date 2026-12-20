@@ -869,7 +869,8 @@ impl Display {
 // ---- Sound ----
 
 /// Settings > Sound: the volume (0 to 100 %, steps of 5, applied at once) and how many channels
-/// the HDMI output has (stereo, 5.1 or 7.1: only what the sound card has profiles for).
+/// the HDMI output has (stereo, 5.1 or 7.1: only what the sound card has profiles for), and a test
+/// that plays a sound from each speaker in turn.
 pub struct Sound {
     pub list: ListState,
     /// The volume shown: follows each press at once, and the console's answer when it comes.
@@ -955,6 +956,27 @@ impl Sound {
                     "This output has one setup only.".into()
                 },
             ),
+            (
+                Row::new("Test speakers")
+                    .icon("speakers")
+                    .enabled(has)
+                    .detail(match &c.sound.testing {
+                        Some(s) if s.is_empty() => "Starting".into(),
+                        Some(s) => s.clone(),
+                        None => String::new(),
+                    }),
+                "test",
+                match now {
+                    Some(ch) if ch.id == "stereo" && channels.len() > 1 => {
+                        "Plays a sound from the left, then the right. To test more speakers, choose \
+                         5.1 or 7.1 above."
+                            .into()
+                    }
+                    _ => "Plays a sound from each speaker in turn. Its name shows here while it \
+                          plays."
+                        .into(),
+                },
+            ),
         ]
     }
 
@@ -992,6 +1014,9 @@ impl Sound {
                         self.vol + Self::STEP
                     };
                     self.set_volume(next, out);
+                } else if what == "test" {
+                    let on = c.sound.testing.is_none();
+                    act(out, "speaker-test", if on { "start" } else { "stop" });
                 } else {
                     Self::step_channels(c, 1, out);
                 }
@@ -1036,7 +1061,17 @@ impl Sound {
             "Sound",
             settings_body(cx, Some(&self.list), &rows, &hint, extra),
             status,
-            &[("A", "Change"), ("B", "Back")],
+            &[
+                (
+                    "A",
+                    match (entries[cur].1, c.sound.testing.is_some()) {
+                        ("test", true) => "Stop",
+                        ("test", false) => "Test",
+                        _ => "Change",
+                    },
+                ),
+                ("B", "Back"),
+            ],
         )
     }
 }

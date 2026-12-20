@@ -976,6 +976,8 @@ cat <<EOF
 EOF
 "#),
     );
+    // The speaker test's player: ends at once, so a walk's screens don't change with time.
+    stub(&bin, &log, "pw-cat", "");
     let _ = std::fs::create_dir_all(work.join("home"));
     let _ = std::fs::create_dir_all(work.join("cache"));
     let _ = std::fs::create_dir_all(work.join("config"));
