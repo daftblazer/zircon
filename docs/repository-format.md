@@ -1,15 +1,17 @@
 # Zircon update media
 
 Zircon's own update drives and the package files they carry, format version **1** of the
-`.hpkg` file (the first "format 0" was an index repository and is gone, with no compatibility).
-This is not part of the NovaDisc standards: a game disc carries no updates (`/updates/` left the
-standard on 2026-12-01), only a drive made for Zircon does. Installing from media (themes, and appliance system images) and from a network address is built; shell
-packages are not.
+`.hpkg` file. This is not part of the NovaDisc standards: a game disc carries no updates, only a
+drive made for Zircon does.
+
+In practice a package is a **system image**, installed from a drive or a network address. Two more
+kinds exist in the format: `theme` packages still install, but nothing shows them (the shell has one
+built-in look), and `shell` packages were never built. What is said about themes below is how any
+such smaller package behaves.
 
 ## Offline first
 
-Everything the console installs or updates (themes, the shell and the OS itself) can
-come from a plugged-in drive. No feature needs a network.
+Everything the console updates can come from a plugged-in drive. No feature needs a network.
 
 - **Update drive:** a USB stick or SD card with `updates/*.hpkg` files on it. Plugging it in
   updates the console. Game discs are not update media: Zircon doesn't look for `/updates/` on
@@ -71,7 +73,7 @@ payload; the signature is checked when something is installed.
 
 | Kind | Payload | What it installs | Where |
 | --- | --- | --- | --- |
-| `theme` | an uncompressed tar of one folder | a theme | `$XDG_DATA_HOME/zircon/themes/<id>/<version>/` |
+| `theme` | an uncompressed tar of one folder | a theme (not used by the shell any more) | `$XDG_DATA_HOME/zircon/themes/<id>/<version>/` |
 | `shell` | (a Flatpak bundle on desktops/SteamOS) | the shell itself | not built |
 | `system` | an OCI archive of the bootc image, as it is | an appliance OS image | staged with `bootc switch --transport oci-archive`, applied on the next reboot |
 
@@ -295,7 +297,7 @@ on.
 - **Root:** debug mode is the console's unlock. Whoever holds the allowed key can log in and
   `sudo` anything, so a broken updater or system file can be repaired without reinstalling.
 - **Development programs:** `sudo zircon debug push FILE...` takes newly built copies of
-  Zircon's own programs (`zircon-ui`, `zircon`, `zircon-input`, `zircon-video`; nothing else)
+  Zircon's own programs (`zircon-ui`, `zircon`, `zircon-input`; nothing else)
   into `/var/lib/zircon/dev/bin`, gives them the system files' SELinux labels and bind-mounts
   them over the read-only system's files. `zircon-dev.service` (`zircon debug apply`) puts them
   back in use at every start, before the session. They are dropped (`zircon debug clear`, or by

@@ -1,7 +1,7 @@
 # Console protocol
 
-Protocol version **0**. This is the optional protocol a game speaks with its player (Zircon). Windows games don't
-use it; it is for native ports that want Zircon's pausing and memory-card picker. It is
+Protocol version **0**. This is the optional protocol a game speaks with its player (Zircon). Windows games
+don't use it; it is for native ports that want Zircon's pausing and memory-card picker. It is
 used only when the game's launch entry says `protocol = 0` (see `disc-format.md`). A game that
 does not speak it is an ordinary program: Zircon starts it and asks nothing more.
 
@@ -177,8 +177,8 @@ ports = []
 
 A game's settings are the game's: it draws them in its own menus and keeps them with its saves.
 
-`locale.language` is the language the viewer set on the player. A game that has several may start
-in it when the viewer hasn't picked one in the game yet; it may also ignore it. With the SDK:
+`locale.language` is the language the person set on the player. A game that has several may start
+in it when they haven't picked one in the game yet; it may also ignore it. With the SDK:
 `nd_config_str("locale.language")`.
 
 ## Saves

@@ -1,7 +1,6 @@
 # Disc kits
 
-A **disc kit** is everything needed to turn a player's own copy of one game into a valid Open Game
-Disc. Kits are tooling, not part of what a player reads: a player never sees a kit, only the disc
+A **disc kit** is everything needed to turn a player's own copy of one game into a valid NovaDisc. Kits are tooling, not part of what a player reads: a player never sees a kit, only the disc
 it made. This file says what a kit holds and what `novadisc-maker build` does with it.
 
 A kit never holds the game's files. People bring their own copy (a Steam folder, a GOG
@@ -23,7 +22,7 @@ format = 1
 prepare = "bin/prepare"              # optional: the kit's own build step (below)
 
 [[title]]
-id = "gog:1000000001"                          # the disc's id (see "Id rules" in disc-format.md)
+id = "gog:1000000001"                          # the disc's id (see "Ids" in disc-format.md)
 title = "Example Quest"
 art = "art"                          # optional: folder in the kit copied to /art
 extra = "extra"                      # optional: folder in the kit copied into game/
@@ -89,6 +88,8 @@ novadisc-maker build --from <copy> [--from <copy>...] <kit-dir> <out-disc-dir>
 4. Copies the kit's art (and, without a kit icon, the icon from a Windows launch `.exe`), checks `[title.files]`, and writes `novadisc.toml` (`novadisc = 1`, the
    title's `id` and `title`, `disc` from the input, the launch entries).
 5. Validates the result the way `novadisc-maker check` does.
+
+A kit can't make a game in parts (packed, or over several discs) yet.
 
 `<out-disc-dir>` must be missing or empty (a freshly formatted drive's own folders are left
 alone), and not inside the copy. On failure the maker removes what it wrote.

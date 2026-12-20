@@ -14,19 +14,24 @@ installing it anywhere.
 
 ## What it does
 
-- **Discs.** A disc is a folder layout (`novadisc.toml`, `game/`, `art/`) on any medium the
-  console can read: a Blu-ray, DVD or USB drive. `docs/disc-format.md` is the format;
-  `novadisc/tools/novadisc-maker` builds and checks discs from your own copy of a game.
-  `docs/making-a-disc.md` walks through making one.
+- **Discs.** A disc (a NovaDisc) is a folder layout (`novadisc.toml`, `game/`, `art/`) on any
+  medium the console can read: a Blu-ray, DVD or USB drive. A game too big for one disc can be
+  packed, or span several; the console asks for the next one while it installs.
+  `docs/disc-format.md` is the format; `novadisc/tools/novadisc-maker` builds and checks discs
+  from your own copy of a game. `docs/making-a-disc.md` walks through making one.
 - **Games.** Linux games and Windows games (through Zircon's own build of Wine with DXVK and
-  vkd3d-proton). A game must run from its own folder, offline.
+  vkd3d-proton), with the movies in them (WebM, MP4, WMV). A game must run from its own folder,
+  offline.
 - **Memory cards.** A USB drive formatted by the console. Saves are written pull-safe, with a
   history you can go back in. Without a card, saves stay on the console.
-- **Video discs.** Its own player for NovaDisc video discs (`docs/video-format.md`).
 - **In-game panel.** Frame limit, scaling filter and sharpness per game, a performance overlay,
   controller remapping, mouse mode for games that need a pointer.
 - **Updates.** Signed system updates from a USB drive (or, if you switch it on, over the
   network). An update that doesn't start is rolled back.
+- **Offline.** Nothing needs a network, and nothing is sent anywhere. The console doesn't look up
+  where it is either: you choose the time zone yourself, at the first start or in Settings.
+
+It plays games only: there is no film or music player.
 
 ## Hardware
 
@@ -34,7 +39,9 @@ installing it anywhere.
   NVIDIA are untested. arm64 images build but are much less tested.
 - A GPU with a Vulkan driver in Mesa.
 - A gamepad. Nothing on the console needs a keyboard.
-- An internal drive that Zircon may erase completely.
+- An internal drive of 24 GB or more that Zircon may erase completely (more in practice: every
+  game you play is installed there).
+- An optical drive, if you want real discs. The same files on a USB drive work too.
 
 ## Warnings
 
@@ -45,6 +52,8 @@ installing it anywhere.
   anything. Discs are made from copies you own.
 
 ## Build an installer
+
+There are no ready-made downloads: you build the installer yourself.
 
 Needs podman and QEMU (the image is assembled in a build VM, so no root is needed on your
 machine).
@@ -73,7 +82,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets
 ```
 
-The shell needs a Vulkan driver at run time; the video player needs libmpv. Windows games need
+The shell needs a Vulkan driver at run time. Windows games need
 Zircon's Wine (`packaging/wine`; `ZIRCON_WINE` and `ZIRCON_WINE_PREFIX` say where it is, see
 `docs/zircon.md`).
 
@@ -105,7 +114,9 @@ a C compiler and SDL3 for the protocol test game (`tests/test-kit.sh`), `ZIRCON_
 | `install-test.sh` | installs from a disc, fast second insert, cancel, delete |
 | `conformance-test.sh` | the conformance kit's checklist, one PASS/FAIL per item |
 | `windows-disc-test.sh` | a Windows game in Wine, with the writable layer and the cache folder |
-| `video-test.sh`, `updates-test.sh`, `power-test.sh`, `system-update-test.sh` | video discs, update drives, sleep and shutdown, system updates |
+| `updates-test.sh`, `system-update-test.sh` | update drives; system updates, rollback, the update PIN, remote debugging |
+| `power-test.sh`, `quit-test.sh` | sleep and shutdown; quitting a game |
+| `input-test.sh`, `overlay-test.sh`, `dock-test.sh`, `perf-test.sh` | virtual gamepads, the in-game panel, frame limit and scaling, the performance overlay |
 | `tests/uiwalk OUTDIR` | walks every screen of the shell and pictures it (`walk problems: 0`) |
 
 Not-run is not a pass: a test that can't run says so and fails.
@@ -114,27 +125,38 @@ Not-run is not a pass: a test that can't run says so and fails.
 
 ```
 novadisc/                 the disc code: crates (protocol, media), the game SDK, the disc maker
-                          and the conformance discs
+                          and the test discs
 backend/saves/            save staging and pull-safe sync to memory cards
 backend/media/            drive detection (udisks2) and update drives
 backend/launch/           choosing a launch entry, Wine, running and quitting a game
-backend/install/          installing games from discs
+backend/install/          installing games from discs: plain, packed and multi-disc
 backend/console/          the console logic the shell draws: insert, install, play, save, eject
 backend/input/            the input service: virtual gamepads, remapping, mouse mode
-backend/updates/          signed update packages: themes, system images
+backend/updates/          signed update packages
 backend/cli/              the `zircon` CLI: a text-mode console, and the root helpers
 ui/                       zircon-ui: the shell (iced), with gamepad input
-video/player/             zircon-video: the player for NovaDisc video discs
-video/player-kit/         what a video player shares with the console
 tools/zircon-repo/        makes and signs update drives
 packaging/image/          the bootc image, the installer, systemd units
 packaging/wine/           Zircon's Wine build
 tests/                    the test scripts, their small test games (media/) and the UI walker
 scripts/                  tools run by hand: dev-push.sh, dev-gamescope.sh
-docs/                     the formats (disc-format.md, console-protocol.md, video-format.md,
-                          disc-kits.md, repository-format.md), how Zircon works (zircon.md),
-                          the look (ui-design.md, themes.md)
+docs/                     see below
 ```
+
+## Documentation
+
+| File | What it is |
+| --- | --- |
+| `docs/making-a-disc.md` | make a disc from a game you have, step by step |
+| `docs/disc-format.md` | the format of game discs and memory cards |
+| `docs/disc-kits.md` | recipes that build one particular game's disc |
+| `docs/store-sources.md` | getting your own copy out of a store (a design note, partly built) |
+| `docs/console-protocol.md` | the optional protocol for games written for the console |
+| `docs/test-discs.md` | the test discs and what each must do |
+| `docs/zircon.md` | how Zircon works: installs, Wine, saves, controllers, the in-game panel |
+| `docs/repository-format.md` | update files, system updates, the update PIN, remote debugging |
+| `docs/ui-design.md`, `docs/themes.md` | how the console looks, and how that is built |
+| `packaging/image/README.md` | the system image, the installer and updates |
 
 ## Licence
 

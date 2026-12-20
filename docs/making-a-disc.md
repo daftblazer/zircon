@@ -8,7 +8,7 @@ What you need:
 - **The game as a folder that runs by itself, offline.** Copy it somewhere, start its program,
   and it plays without a launcher or a login. That is the whole requirement.
 - **A burner and a blank disc** the game fits on: DVD (4.7 GB), BD-R (25 GB), BD-R DL (50 GB) or
-  BD-R XL (100 GB).
+  BD-R XL (100 GB). Too big for yours? See "A game that doesn't fit" below.
 - **`mkudffs`** (the `udftools` package) and **udisks2**, for making the disc image.
 - **The disc maker**, built once:
 
@@ -30,8 +30,8 @@ novadisc-maker new-game ~/discs/my-game \
     --launch platform=windows-x86_64,exec=MyGame.exe
 ```
 
-Platforms are `windows-x86_64`, `linux-x86_64` and `linux-aarch64`. A game with both a Windows
-and a Linux build can have one `--launch` for each; the console takes the first it can run.
+Platforms are `windows-x86_64` and `linux-x86_64`. A game with both a Windows and a Linux build
+can have one `--launch` for each; the console prefers the Linux one.
 
 The disc folder now holds:
 
@@ -105,6 +105,31 @@ program's "burn image" does the same.
 Put the disc in the console's drive. The first time, the console installs the game from it to
 internal storage; after that it starts at once, as long as the disc is in.
 
+## A game that doesn't fit
+
+A game can be packed, split over several discs, or both ("Parts" in `disc-format.md`). The console
+unpacks it when it installs and asks for the next disc by itself; afterwards any disc of the set
+starts the game. The maker doesn't do this for you yet: lay the disc out with `new-game`, then
+change it by hand. To pack a whole game onto one disc:
+
+```sh
+cd ~/discs/my-game
+find game -type f -printf '%s\n' | awk '{s += $1} END {print s}'    # the part's size
+mksquashfs game game.squashfs -comp zstd -Xcompression-level 19 -b 1M -all-root -no-xattrs
+rm -r game
+```
+
+and add the part to the end of `novadisc.toml`:
+
+```toml
+[[part]]
+path = "game.squashfs"
+size = 36100000000                   # the sum of the file sizes before packing
+```
+
+Games whose files are already compressed shrink very little, so try it before counting on it.
+`novadisc-maker check` knows parts and checks the result.
+
 ## A stick instead of a disc
 
 A console without an optical drive takes the same thing on a USB stick or SD card: either the
@@ -120,7 +145,7 @@ DLL. A disc carries that itself: the launch entry's `registry` field names a `.r
 ## Memory cards
 
 A memory card is a USB stick the console formats itself: plug one in and choose "Format a
-drive" in the save manager. Without a card, saves stay on the console and can be moved to a card later.
+drive" in the save manager (Settings > System). It erases the stick. Without a card, saves stay on the console and can be moved to a card later.
 
 ## Kits
 

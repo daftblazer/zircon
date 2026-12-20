@@ -1,8 +1,8 @@
 # The console's look
 
 The screens are drawn by `zircon-ui` (`ui/`), an iced app over `zircon-console`: one set of
-screens, in one built-in look. There are no loadable themes any more (the theme folders went
-with the Qt shell, stage 11b); the player's choices are the **mode** and the **accent colour**.
+screens, in one built-in look. There are no loadable themes; the player's choices are the **mode**
+and the **accent colour**.
 
 ## The look
 
@@ -37,9 +37,9 @@ The **first-boot and installer screens** always use Dark and White: they come be
 
 Home is calm: the lattice, the gem, "Insert a disc" and one quiet line; the memory card's status
 pill at the top right and a hint pill at the bottom. A disc that is in (or being read, installed or
-loaded) is one wide glass pane over the disc's blurred label art: the round label at the left, the
-title at the right and a plate with the state, a meter, the amounts and where the saves go. The label
-spins up when A is pressed (`visuals::Start`).
+loaded) fills the screen with its own backdrop, softened, or else its blurred label, with its title
+art in the middle and the state, a meter or the Play pill under it (`docs/ui-design.md`, "Screens").
+The pictures are made off the UI thread and cached (`ui/src/images.rs`).
 
 ## The dock and the overlay window
 
@@ -50,7 +50,8 @@ game at about 78 %, no blur: the overlay cannot see the game's picture); see `do
 
 ## The walker
 
-`tests/uiwalk OUTDIR` presses every key on every screen in both looks (headless, iced_test's software
+`tests/uiwalk OUTDIR` presses every key on every screen in four looks (dark and light, two
+accents each; headless, iced_test's software
 renderer, where shader widgets are approximated with canvas shapes), reports dead keys and screens
 it cannot get back to, and writes a picture per screen and a contact sheet per look; the last line
 is `walk problems: N`. The scenarios (`ui/src/walk.rs`) cover every screen, the boot, a toast, the

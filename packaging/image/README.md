@@ -1,4 +1,4 @@
-# Appliance image (stage 8)
+# The system image
 
 An immutable bootc OCI image that boots straight into the console: no desktop, no login. Write it
 to a USB stick or SD card and boot any x86-64 PC or UEFI arm64 board from it (like Rocknix), or
@@ -23,8 +23,8 @@ works the same but compiling the shell takes much longer.
 The first build downloads the base image and RPM Fusion's release packages, builds Zircon's Wine
 with DXVK and vkd3d-proton from pinned source (`packaging/wine/Containerfile`, its own image
 `localhost/zircon-wine`, x86_64 only; long the first time, cached afterwards) and compiles the
-shell, the CLI and the video player inside the base image, so they link against its own SDL3 and
-libmpv. Nothing in the image comes from a game store.
+shell, the CLI and the input service inside the base image, so they link against its own
+libraries. Nothing in the image comes from a game store.
 
 ## Installing to internal storage
 
@@ -58,15 +58,13 @@ A fast USB 3 stick or an A2 SD card matters: everything the console reads comes 
 
 | Piece | Where |
 | --- | --- |
-| Base | `quay.io/fedora/fedora-bootc:44` (x86_64 and aarch64) + RPM Fusion: full ffmpeg; VA-API drivers on x86 (AMD `mesa-va-drivers-freeworld`, Intel `intel-media-driver`) |
+| Base | `quay.io/fedora/fedora-bootc:44` (x86_64 and aarch64) + RPM Fusion: full ffmpeg and, with Wine, GStreamer (the movies inside Windows games); VA-API drivers on x86 (AMD `mesa-va-drivers-freeworld`, Intel `intel-media-driver`) |
 | Session | `zircon-session.service`: gamescope, or cage where the GPU has no display outputs (Arm boards), on tty1 as the `zircon` user, restarted on crash |
-| UI, CLI | `/usr/bin/zircon-ui`, `/usr/bin/zircon` |
-| Players | `/usr/lib/zircon/players/zircon-video` (a Blu-ray player is an external program installed in `<data>/players`) |
+| UI, CLI, input service | `/usr/bin/zircon-ui`, `/usr/bin/zircon`, `/usr/bin/zircon-input` |
 | Windows games | `/usr/lib/zircon/wine`: Wine, DXVK, vkd3d-proton (versions in its `versions.toml`, pinned in `packaging/wine/Containerfile`); `/usr/lib/zircon/wine-prefix`: the template each game's own prefix is copied from (`packaging/wine/make-prefix.sh`) |
-| Themes | `/usr/share/zircon/themes` |
 | Power | `--appliance`: Power off (insert screen), Restart and Power off (Settings); the power button powers off; every sleep or shutdown saves the game first (logind delay lock, `InhibitDelayMaxSec=20`) |
-| Console user | `zircon` (uid 1000, sysusers), logged in on tty1, no password; polkit lets it mount drives and power off without asking |
-| MakeMKV | `sg` loaded at boot (`/usr/lib/modules-load.d/zircon.conf`) |
+| Console user | `zircon` (uid 1000, sysusers), logged in on tty1, no password; polkit lets it mount drives, set the time zone and power off without asking |
+| Raw access to optical drives | `sg` loaded at boot (`/usr/lib/modules-load.d/zircon.conf`), for an external Blu-ray player; none is included |
 
 Nothing updates itself over the network: bootc's and rpm-ostree's update timers are masked.
 
@@ -83,12 +81,12 @@ and system updates are unchanged. On the Orange Pi 5 (RK3588S) that is EDK2-RK35
 - In its setup (Esc at the splash): Device Manager → Rockchip Platform Configuration →
   ACPI / Device Tree → Config Table Mode = **Device Tree** (Mainline device tree, the default).
 - Then write `output/aarch64/image/disk.raw` to an SD card and boot without anything else
-  bootable attached. Video decodes on the CPU there for now (no VA-API on the RK3588).
+  bootable attached.
 
 ## Testing it
 
-Tested so far (2026-11-06, in QEMU and on the maintainer's desktop GPU; the maintainer also ran it from a USB
-stick on his Steam Machine; these notes predate the move to plain Fedora bootc):
+Images from the installer and system updates run on the maintainer's living-room PC. These notes
+are from the first tests (2026-11-06, in QEMU and on a desktop GPU):
 
 - Booted from the raw image attached as a USB stick: first boot creates the `zircon` user,
   grows the root partition to fill the drive (15 GB image on a 32 GB disk), and reaches
@@ -119,7 +117,7 @@ intact update after asking (and after the update PIN, when one is set in Setting
     packaging/image/build.sh update /run/media/$USER/UPDATES/updates
 
 Plug the drive into the console: it asks "Install a system update?", stages it, restarts, and
-keeps the new system once its insert screen is drawn, or rolls back to the previous one after
+keeps the new system once its home screen (or a question, an install or a game) is up, or rolls back to the previous one after
 2 minutes. A new system that never boots far enough (a bad kernel or initramfs) gets 3 starts
 from GRUB (`zircon_tries` in grubenv, `files/usr/lib/zircon/grub-custom.cfg`), then GRUB
 boots the previous one and the boot check makes that the default again. Tested end to end
@@ -133,7 +131,6 @@ the counter and wrote "The system update to … didn't start, so the console wen
 the next boot started the previous system normally. The image's kernel arguments came along with
 a plain `bootc switch`.
 
-## Not built yet
+## Not there yet
 
-- **Exit test** (spec): a mini PC boots from power-on to the insert screen in under 15 s and
-  survives a failed update by rolling back.
+- Power-on to the insert screen in under 15 s.

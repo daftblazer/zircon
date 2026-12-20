@@ -12,7 +12,6 @@ A medium is a USB drive, SD card or optical disc. Zircon looks at its root only:
 | Medium | Marker at its root | Described in |
 | --- | --- | --- |
 | Game disc | `novadisc.toml` | this file |
-| Video disc | `NDISC/disc.json` | `video-format.md` |
 | Memory card | `card.toml` | this file |
 
 The first marker in table order wins. A medium with none is ignored, so an ordinary flash drive
@@ -83,7 +82,7 @@ A manifest Zircon can't use gets one clear message on screen, never a crash or a
 
 | Field | Required | Rules |
 | --- | --- | --- |
-| `platform` | yes | `linux-x86_64` or `windows-x86_64` (32-bit programs included). |
+| `platform` | yes | `linux-x86_64` or `windows-x86_64` (32-bit programs included). `linux-aarch64` is reserved: valid, but Zircon never runs it. |
 | `exec` | yes | The program, relative to `game/`; must exist inside `game/`. |
 | `args` | no | List of arguments (at most 64, each at most 4096 bytes). Protocol games get the protocol's arguments after these. |
 | `registry` | `windows-*` only | A `.reg` file in `game/` to import before starting (below). |
@@ -275,7 +274,3 @@ sticks and SD cards are exFAT (any PC can prepare them); optical discs are UDF 2
 M-DISC. There is no file list or hash on a disc: Blu-ray's error correction reports damage as read
 errors, and the disc kit checks the copy when the disc is built (`extras/SHA256SUMS` for a manual
 check).
-
-## Video discs
-
-A video disc is `NDISC/disc.json` (`video-format.md`). Its id keys Zircon's resume points.

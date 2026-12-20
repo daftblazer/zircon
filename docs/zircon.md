@@ -14,7 +14,7 @@ tracks or shows anything about how you play:
 
 - no play time, no "last played" or "recently played" lists, no play streaks;
 - no achievements, trophies, completion percentages or progress bars of the console's own (a game
-  may still show its own inside the game; the Steam API answers keep games working, nothing more);
+  may still show its own inside the game);
 - no badges, reminders or nudges to keep playing or to finish a game.
 
 A game can sit paused for hours and nothing notices. The only date Zircon shows is when a save was
@@ -25,13 +25,22 @@ overlay and the quick dock; a feature that needs any of the above is out.
 
 1. `zircon-media` (udisks2, or a watched folder in development) mounts it and the standard's
    `classify` says what it is, looking at the filesystem root only: a game disc (`novadisc.toml`),
-   a video disc (`NDISC/disc.json`), a memory card (`card.toml`) or none (ignored: an ordinary
+   a memory card (`card.toml`) or none (ignored: an ordinary
    stick never starts anything). An update drive (`updates/*.hpkg`) is Zircon's own
-   fourth kind. The boot drive is never a medium.
+   third kind. The boot drive is never a medium.
 2. A game disc whose manifest can't be used is refused with the standard's reason on screen
    (made with the experimental format 0, needs a newer player, or what is invalid in it).
 3. Otherwise Zircon picks a launch entry, installs the game if this disc isn't installed yet,
    and starts it.
+
+A disc's pictures (title, backdrop, label) are big files on a slow drive, so each is read once,
+before the copy starts, and what is made of it is kept, shrunk, in `<cache>/ui-art`. "Reading the
+disc" stays up until they are there (10 s at most), so the disc's screen comes in whole.
+
+**A disc that is in when the console starts** plays at once (Settings > System can make it wait on
+the home screen). Drives appear one by one at start-up, and a memory card may come after the disc:
+when a card was in the last time the console ran, the game waits up to 15 s for one
+(`STARTUP_CARD_WAIT`) instead of starting with its saves on internal memory.
 
 ## Launch entries
 
@@ -59,7 +68,8 @@ the Wine, DXVK and vkd3d-proton versions). It comes with a template prefix in
 - The Wine prefix is the game's own, in its cache folder (`<cache>/<id>/prefix`): a copy of the
   template (`cp -a --reflink=auto`, instant on a reflink file system), made at the first play. The
   copy carries a marker, `zircon-wine.toml`, a copy of the tree's `versions.toml`; when a later
-  image brings a different Wine, `wineboot -u` brings the prefix up to date before the game starts.
+  image brings a different one, `wineboot -u` brings the prefix up to date before the game starts.
+  Its `build` number counts up when Wine is built differently at the same versions.
   A cleared cache is made again.
 - The Windows user is `player`. Its folder (`C:\users\player`) is `<save>/windows`, so what games
   keep there rides the save onto the card. Its temp folder stays in the cache, and links Wine makes
@@ -69,6 +79,8 @@ the Wine, DXVK and vkd3d-proton versions). It comes with a template prefix in
   `player` too.
 - Direct3D is DXVK and vkd3d-proton: their libraries sit in the prefix's system folders and the
   launcher's `WINEDLLOVERRIDES` makes Wine load them, so no saved registry can switch them off.
+- Movies inside games (WebM, MP4, AVI, WMV) play through Wine's own media libraries: FFmpeg opens
+  most of them, and GStreamer opens WebM and decodes H.264, WMV and AAC.
 - The game folder is a writable layer over the installed game: what the game writes next to its
   `.exe` lands in `<save>/game-dir` and rides the save; the install and the disc are never written.
 - Shader caches (DXVK, vkd3d-proton: `DXVK_STATE_CACHE_PATH`, `DXVK_SHADER_CACHE_PATH`,
@@ -310,19 +322,19 @@ rest, and the bar never goes back when a later task starts from zero. Lines that
 ignored, so a changed format makes the bar coarse, never fails an update. This format is from bootc's
 source; it has not been seen from the binary on a real console.
 
-## Video discs
+## Discs an external player plays
 
-A NovaDisc video disc starts Zircon's own player, `zircon-video` (`video/player`: mpv and Slint,
-menus from the disc's `disc.json` through `ndu-core`), looked up in `<data>/players`, next to the
-console's binary, and `<prefix>/lib/zircon/players`. It speaks the console protocol like a game.
-Resume points are kept on internal memory. A small built-in table adds external players for discs
-recognised by their files: `zircon-bluray` for a disc with `BDMV/index.bdmv`, used only when that
-program is installed in one of those folders.
+Zircon plays games only and ships no film player. A small table (`backend/console/src/players.rs`)
+names external players for discs recognised by their files: `zircon-bluray` for a disc with
+`BDMV/index.bdmv`. It is used only when that program is installed, in `<data>/players`, next to the
+console's binary or in `<prefix>/lib/zircon/players`. Such a player is started like a game that
+speaks the console protocol, with the disc's root as its `--game-dir`. Without one, the console says
+"Nothing installed on this console plays this disc".
 
 ## First boot
 
 A console without `<data>/first-boot-done` shows a short keys-and-gamepad flow before the insert
-screen (`ui/src/screens/firstrun.rs`: always the dark look with the red accent, as it must work before
+screen (`ui/src/screens/firstrun.rs`: always the dark look with the white accent, as it must work before
 any choice is made). Pages, one list each: **Language** (the console's language, a
 Steam API name; the system locale's is preselected), **Time Zone** (about sixty places by region;
 the system uses the chosen one at once; nothing looks up where the console is), **Display** (the first output
@@ -337,13 +349,26 @@ goes in during the flow takes over as usual (first boot then shows again at the 
 Settings (`console.toml`, `language`), and the time zones are under Settings > System > Time Zone
 (`timedatectl`, so the zone is the system's own setting).
 
-## Themes
+## The home screen and Settings
 
-Every screen the shell draws comes from a theme (`themes.md`). The console ships one theme, `default` (the glass look of `docs/ui-design.md`: lattice ground, white accent, Open Sans). The home screen shows only one glowing icon with a short label ("Insert Disc", or the title of the game that is in) and the memory card's status; Start (Menu or Tab on a keyboard) opens the Start menu with Settings, Save manager, Controllers and Restart / Power off (Exit outside the appliance). Settings has a short top level: Display, Sound, Controllers, Appearance (theme, dark or light, accent colour), System (language, disc in at start-up, Save manager, Storage, update PIN, remote debugging) and Updates (policy, check, address). Appearance shows a Theme row (switching live) only when update drives or hand-copied folders bring more. A saved choice naming a theme that is not there falls back to `default`.
+The shell has one built-in look (`ui-design.md`; how it is built is in `themes.md`), dark or light
+with a choice of accent colour. The home screen shows one glowing icon with a short label ("Insert
+a disc", or the title of the disc that is in), the memory card's status and the clock. Start (Menu
+or Tab on a keyboard) opens the menu: Settings, Save manager, Controllers and Restart / Power off
+(Exit outside the appliance).
+
+| Settings | What is in it |
+| --- | --- |
+| Display | resolution, refresh rate, variable refresh rate |
+| Sound | volume, channels |
+| Controllers | players, test, layouts |
+| Appearance | dark or light, accent colour |
+| System | language, time zone, what a disc that is in at start-up does, save manager, storage, update PIN, remote debugging |
+| Updates | install policy, check now, update address |
 
 ## Update media
 
-Update drives are Zircon's own (`repository-format.md`): loose signed `.hpkg` files: themes and system images. Discs are never looked at for updates.
+Update drives are Zircon's own (`repository-format.md`): loose signed `.hpkg` files, in practice system images. Discs are never looked at for updates.
 
 ## Controllers
 
@@ -476,9 +501,9 @@ answers it.
 
 A greyed row can be focused; its reason is shown above the foot.
 
-A video disc's dock has no Saves or Reset game.
+With a film in an external player the dock has no Saves or Reset game.
 
-**Where the settings live.** Per game, by game id, in `<data>/dock.json` (`shell/src/dock.rs`):
+**Where the settings live.** Per game, by game id, in `<data>/dock.json` (`ui/src/dock.rs`):
 the console's own, never on a memory card and never passed to the game. A game with none gets the
 defaults (no limit, Linear, sharpness 2, overlay off). They are applied when a game starts (the
 input service announces it) and at every change, so a game started again gets its limit and filter
@@ -515,9 +540,8 @@ Wine copies and updates a prefix, so the shell stays on Loading until the game's
 
 | Folder | What |
 | --- | --- |
-| `$XDG_DATA_HOME/zircon` | staging, the internal card, `installs/`, `themes/`, `players/`, `console.toml`, `display.conf` (and, while a mode is on trial, `display-trial.toml`) |
-| `$XDG_CACHE_HOME/zircon` | each game's cache folder (`<id>/`: Wine prefix, shader caches) |
-| `$XDG_STATE_HOME/zircon` | the video player's resume state |
+| `$XDG_DATA_HOME/zircon` | staging, the internal card, `installs/`, `players/`, `console.toml`, `display.conf` (and, while a mode is on trial, `display-trial.toml`) |
+| `$XDG_CACHE_HOME/zircon` | each game's cache folder (`<id>/`: Wine prefix, shader caches), `ui-art/` (discs' pictures, shrunk) |
 | `$XDG_RUNTIME_DIR/zircon` | control sockets, game configs, game folder links, overlays |
 
 ## Environment variables

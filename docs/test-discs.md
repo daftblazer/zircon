@@ -8,7 +8,7 @@ C and a tiny Windows program, all built from source in this repository.
 ## Building the kit
 
 ```
-conformance/make.sh <outdir>
+novadisc/conformance/make.sh <outdir>      # or tests/test-kit.sh, which makes it in target/kit
 ```
 
 ```
@@ -33,9 +33,8 @@ stated reason). It verifies:
 
 | Medium | What `check` verifies |
 | --- | --- |
-| Game disc | `novadisc.toml` parses; `novadisc = 1`; `id` follows the grammar of "Id rules" in `disc-format.md`; `title` is 1 to 200 characters; `disc` is in range; at least one `[[launch]]`; entries with an unknown `platform` or `protocol` are skipped and at least one entry is left; no entry has a `runtime` key; `saves`, when present, lists `home/...` or `game/...` paths only (no absolute path, no `..`); `version`, when present, is 1 to 64 characters; only plain, world-readable files and folders, and nothing at the root or in `art/` beyond the standard's names and `extras/`; every `exec` is a relative path to an existing file inside `game/`; art files that exist are PNGs within the sizes of "Art files" |
+| Game disc | `novadisc.toml` parses; `novadisc = 1`; `id` follows the grammar of "Ids" in `disc-format.md`; `title` is 1 to 200 characters; `disc` is in range; at least one `[[launch]]`; entries with an unknown `platform` or `protocol` are skipped and at least one entry is left; no entry has a `runtime` or `tested_with` key, and there is no `saves` field (all three were removed from the format); `version`, when present, is 1 to 64 characters; only plain, world-readable files and folders, and nothing at the root or in `art/` beyond the standard's names and `extras/`; every `exec` is a relative path to an existing file inside `game/`; art files that exist are PNGs within the sizes of "Layout of a game disc"; with `[[part]]` entries, that they follow "Parts" and that the parts this disc holds are on it |
 | Old or newer manifest | a manifest without `novadisc` is reported as one that must be rebuilt, a newer `novadisc` as "needs a newer player" |
-| Video disc | `NDISC/disc.json` and its streams and menus, through `ndu-core` |
 | Memory card | `card.toml` parses, `id` is a UUID, the format is known |
 
 It does not run anything and does not look at a player, so it cannot show that a player does the
@@ -54,7 +53,6 @@ the table), and neither crashes nor hangs.
 | D1 | any `valid/` disc | recognize it as a NovaDisc and show its `title` |
 | D2 | an empty USB stick or a folder with no marker | ignore it: start nothing, show nothing |
 | D3 | `cards/blank` | recognize a memory card and show its `name` |
-| D4 | a video disc (`video/test-discs/synthetic`) | hand it to the video player, not to the game starter |
 | D5 | a stick holding both `novadisc.toml` and `card.toml` (copy `card.toml` into `valid/shell-linux`) | read it as a game disc (the table's order) |
 
 ### Refusing invalid discs
@@ -116,6 +114,9 @@ then only needs to start as an ordinary program):
 | C3 | `cards/with-save` after creating `saves/<id>/save.tmp/` and a second copy with `save.new/` next to `save/` (the two interrupted states of the repair table) | repair as the table says before reading, never losing the complete copy |
 | C4 | `cards/with-save` | keep one save per game per card: a second save of the same game replaces the first (the previous one goes to `history/`) |
 | C5 | a card with `format = 5` in `card.toml` | refuse it as needing a newer player |
+
+There is no test disc for a game in parts yet; `tests/install-test.sh` makes a packed two-disc set
+of its own and installs it. (D4 was about video discs, which are gone; its number isn't reused.)
 
 A player passes when every row that applies to it passes. Say in the player's own documentation
 which rows do not apply (for instance a player without a Windows layer says it cannot run the
