@@ -68,7 +68,9 @@ RUN cd /out/usr/lib/zircon/wine \
         -exec i686-w64-mingw32-strip --strip-unneeded {} + \
     && find lib/wine/x86_64-unix bin -type f -exec sh -c 'file -b "$1" | grep -q ELF && strip --strip-unneeded "$1"' _ {} \; \
     && du -sh .
-RUN printf 'wine = "%s"\ndxvk = "%s"\nvkd3d-proton = "%s"\n' "$WINE" "$DXVK" "$VKD3D_PROTON" \
+# An installed game's prefix is brought up to date when this file changes (`wine.rs`), so count
+# `build` up whenever Wine is built differently at the same versions (2: with GStreamer).
+RUN printf 'wine = "%s"\ndxvk = "%s"\nvkd3d-proton = "%s"\nbuild = 2\n' "$WINE" "$DXVK" "$VKD3D_PROTON" \
         > /out/usr/lib/zircon/wine/versions.toml \
     && find /out -name '*.a' -delete && du -sh /out/usr/lib/zircon/wine
 
