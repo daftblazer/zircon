@@ -55,6 +55,8 @@ All sizes are in units of a 1080-high screen (`u = height / 1080`).
   glow) with "Insert a disc" (60 u) and one quiet line under it. Top left: ZIRCON, 26 u
   spaced caps at 60 %. Top right: the status pill (card name, a thin free-space meter, free
   space, a hairline, the clock). Bottom centre: a hint pill.
+- **Notices** ("Saved to Memory Card"): a 70 u pill; on the home and loading screens centred at 805 u,
+  between the Play button and the hint pill (never by the status pill), elsewhere at the top.
 - **Disc inserted / installing / loading** (no pane, no round label): the ground is the disc's
   `art/backdrop.png` "soft" (cover fit, blurred 1.1 % of the width, brightness 55 %, a faint dark
   band behind the title; it fades in when decoded, off the UI thread). Without a valid backdrop

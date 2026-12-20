@@ -180,7 +180,8 @@ struct Overlay {
     shown: bool,
 }
 
-/// Short notices ("Saved to Card A", "Safe to remove") at the top of the screen, one at a time.
+/// Short notices ("Saved to Card A"), one at a time: on the home and loading screens low in the
+/// middle, between the Play button and the menu pill, else at the top of the screen.
 #[derive(Default)]
 pub struct Toast {
     queue: VecDeque<String>,
@@ -1388,7 +1389,8 @@ impl App {
                 self.toast.show(&message, now);
                 self.ctx.notice = message;
             }
-            Ui::SafeToRemove => self.toast.show("Safe to remove", now),
+            // Nothing to say: saves are written before a game is gone (the notice above).
+            Ui::SafeToRemove => {}
             Ui::Info { message } => self.toast.show(&message, now),
             Ui::ChooseCard {
                 slot,
@@ -1424,6 +1426,7 @@ impl App {
                 appearance,
                 accent,
                 startup_disc,
+                timezone,
                 language,
                 languages,
                 installs,
@@ -1436,6 +1439,7 @@ impl App {
                     appearance,
                     accent,
                     startup_disc,
+                    timezone,
                     language,
                     languages,
                     installs,
@@ -2006,7 +2010,13 @@ impl App {
                         },
                         ..container::Style::default()
                     });
-            layers.push(crate::widgets::at_top_center(48.0 * u, pill));
+            let low = match &self.scene {
+                Scene::Insert(s) => !s.menu_open,
+                Scene::Loading(_) => true,
+                _ => false,
+            };
+            let y = if low { 805.0 } else { 48.0 };
+            layers.push(crate::widgets::at_top_center(y * u, pill));
         }
         // The window's own black: the app clears every window to nothing (the overlay is see-through).
         container(stack(layers).width(Length::Fill).height(Length::Fill))

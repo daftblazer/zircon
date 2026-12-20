@@ -101,6 +101,12 @@ RUN set -eu; \
 
 # --- The appliance -------------------------------------------------------------------------
 FROM system-base
+# What Wine plays games' movies through: WebM, MP4, AVI and WMV files, and their decoders (the
+# libav plugin uses the ffmpeg above).
+RUN dnf -y install --setopt=install_weak_deps=False \
+        gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free \
+        gstreamer1-plugins-ugly-free gstreamer1-plugin-libav \
+    && dnf clean all && rm -rf /var/log/dnf5.log /var/cache/libdnf5 /var/lib/dnf /var/cache/ldconfig /run/dnf
 COPY --from=wine / /
 COPY packaging/wine/make-prefix.sh /tmp/make-prefix.sh
 # The template Windows prefix each game's own prefix is copied from when it is installed, and a

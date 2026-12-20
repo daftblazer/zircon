@@ -30,6 +30,7 @@ pub mod pin;
 pub mod players;
 pub mod power;
 pub mod sound;
+pub mod timezone;
 mod updates;
 
 #[derive(Debug, Clone)]
@@ -183,6 +184,8 @@ pub enum Ui {
         /// The console's language (a Steam API language name) and every one to choose from.
         language: String,
         languages: Vec<LanguageChoice>,
+        /// The time zone's tz database name (see [`timezone`]).
+        timezone: String,
         /// Installed games (Settings > Storage), by title.
         installs: Vec<InstallInfo>,
         /// The address system updates are fetched from (empty: none).
@@ -488,6 +491,8 @@ pub enum Input {
     FirstBootDone,
     /// The console's language, by id (answered with `Ui::Settings`).
     SetLanguage(String),
+    /// Settings > System > Time Zone, and the first-boot screen: a tz database name.
+    SetTimezone(String),
     /// Settings > Appearance: `dark` or `light` (answered with `Ui::Settings`).
     SetAppearance(String),
     /// Settings > Accent colour: one of [`ACCENTS`] (answered with `Ui::Settings`).
@@ -672,6 +677,8 @@ enum Ev {
     InstallTick,
     /// A `saved` from the game has waited long enough for the card.
     SaveDue,
+    /// The memory card a game waits for didn't come.
+    NoCard,
     /// The background download reports.
     Net(Option<updates::NetEvent>),
     /// Time to look at the network adapters again (first-boot network screen).
@@ -696,6 +703,12 @@ const READ_TIMEOUT: Duration = Duration::from_secs(90);
 /// stops once none has come for `STARTUP_SCAN_QUIET`, or after `STARTUP_SCAN_MAX` at the latest.
 const STARTUP_SCAN_QUIET: Duration = Duration::from_millis(300);
 const STARTUP_SCAN_MAX: Duration = Duration::from_millis(2500);
+
+/// A USB memory card can show up seconds after the console does, also after the disc was read.
+/// For this long after the start a game waits for the card when one was in the last time (or when
+/// the console never learned whether there is one): started without it, it would save to the
+/// console instead.
+const STARTUP_CARD_WAIT: Duration = Duration::from_secs(15);
 
 /// A game's `saved` is written to the card once the game has sent none for this long...
 const SAVE_QUIET: Duration = Duration::from_secs(5);
@@ -746,6 +759,12 @@ pub struct Console {
     scanning: bool,
     /// The disc found during the start-up scan, started when the scan ends.
     after_scan: Option<Medium>,
+    /// Whether a card was in, as stored (see [`STARTUP_CARD_WAIT`]).
+    card_in: Option<bool>,
+    /// Until when a game waits for the memory card, and the one that does.
+    card_due: Option<tokio::time::Instant>,
+    after_card: Option<Medium>,
+    timezone: String,
     /// Something that owns the screen was sent (the insert screen, a loading screen, a problem...).
     screen_sent: AtomicBool,
     /// The first-boot screens are being shown (no `first-boot-done` mark yet).
@@ -814,6 +833,9 @@ struct ConsoleSettings {
     /// The update PIN, salted and hashed (see [`pin`]); absent: none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     update_pin: Option<String>,
+    /// Whether a memory card was in (see [`STARTUP_CARD_WAIT`]); absent: not known yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    card_in: Option<bool>,
 }
 
 /// The looks Settings offers: `dark` first, the default.
@@ -863,6 +885,7 @@ impl Default for ConsoleSettings {
             volume: None,
             channels: None,
             update_pin: None,
+            card_in: None,
         }
     }
 }
@@ -919,6 +942,16 @@ pub async fn run(
     let startup_disc = known_or_first(settings.startup_disc, &STARTUP_DISCS);
     let update_source = settings.update_source;
     let update_pin = settings.update_pin;
+    // Off the appliance there are no cards that come late, unless the settings know of one.
+    let card_due = settings
+        .card_in
+        .unwrap_or(cfg.system.is_some())
+        .then(|| tokio::time::Instant::now() + STARTUP_CARD_WAIT);
+    let timezone = if cfg.system.is_some() {
+        timezone::current(Path::new("/etc/localtime"))
+    } else {
+        timezone::UTC.into()
+    };
     let language = if language::is_known(&settings.language) {
         settings.language
     } else {
@@ -941,6 +974,10 @@ pub async fn run(
         startup_disc,
         scanning: true,
         after_scan: None,
+        card_in: settings.card_in,
+        card_due,
+        after_card: None,
+        timezone,
         screen_sent: AtomicBool::new(false),
         first_boot: false,
         first_boot_outputs: Vec::new(),
@@ -1026,6 +1063,13 @@ pub async fn run(
                     None => std::future::pending().await,
                 }
             };
+            let card_due = c.card_due.filter(|_| c.after_card.is_some());
+            let card_wait = async {
+                match card_due {
+                    Some(t) => tokio::time::sleep_until(t).await,
+                    None => std::future::pending().await,
+                }
+            };
             let installing = c.installing.is_some();
             let install_tick = async {
                 if installing {
@@ -1052,6 +1096,7 @@ pub async fn run(
                 _ = timeout => Ev::StartTimeout,
                 _ = read_timeout => Ev::ReadTimeout,
                 _ = save_timer => Ev::SaveDue,
+                _ = card_wait => Ev::NoCard,
                 n = c.net.events.recv() => Ev::Net(n),
             }
         };
@@ -1069,6 +1114,7 @@ pub async fn run(
             Ev::StartTimeout => c.start_failed("didn't send ready in time").await,
             Ev::InstallTick => c.install_tick().await,
             Ev::SaveDue => c.sync_game().await,
+            Ev::NoCard => c.no_card_came().await,
             Ev::Net(Some(n)) => c.network_event(n).await,
             Ev::Net(None) => {}
             Ev::FirstBootTick => c.first_boot_tick().await,
@@ -1115,7 +1161,7 @@ impl Console {
             && self.game.is_none()
             && self.handled.contains(&m.key)
         {
-            self.start(m).await;
+            self.start_with_card(m).await;
         }
         open
     }
@@ -1151,7 +1197,7 @@ impl Console {
             return;
         }
         if let Some(m) = self.shown_disc().cloned() {
-            self.start(m).await;
+            self.start_with_card(m).await;
         }
     }
 
@@ -1537,6 +1583,10 @@ impl Console {
                 }
             }
         }
+
+        // A game that waited for it at start-up.
+        self.remember_card(true).await;
+        self.start_after_card().await;
     }
 
     async fn card_removed(&mut self, card: CardMedium) {
@@ -1586,11 +1636,14 @@ impl Console {
                 self.after_scan = Some(m);
                 return;
             }
-            self.start(m).await;
+            self.start_with_card(m).await;
         }
     }
 
     async fn cartridge_removed(&mut self, key: &str) {
+        if self.after_card.as_ref().is_some_and(|m| m.key == key) {
+            self.after_card = None;
+        }
         // It was being installed: the copy stops with the disc and leaves nothing behind.
         if self
             .installing
@@ -1621,6 +1674,51 @@ impl Console {
     }
 
     // ---- starting a game ----
+
+    /// Starts the disc, after the memory card when that is still on its way (see
+    /// [`STARTUP_CARD_WAIT`]).
+    async fn start_with_card(&mut self, m: Medium) {
+        let waits = self.cards.is_empty()
+            && matches!(m.kind, MediumKind::Game(_))
+            && self
+                .card_due
+                .is_some_and(|t| tokio::time::Instant::now() < t);
+        if !waits {
+            return self.start(m).await;
+        }
+        self.send(Ui::Log {
+            message: "Waiting for the memory card before the game starts".into(),
+        })
+        .await;
+        self.after_card = Some(m);
+        self.send(Ui::Reading).await;
+    }
+
+    /// The disc that waited for the card starts, if it is still in and nothing else is going on.
+    async fn start_after_card(&mut self) {
+        if let Some(m) = self.after_card.take()
+            && self.game.is_none()
+            && self.installing.is_none()
+            && self.flow.is_none()
+            && self.handled.contains(&m.key)
+        {
+            self.start(m).await;
+        }
+    }
+
+    /// No card came in time: the game starts without, and the next start doesn't wait.
+    async fn no_card_came(&mut self) {
+        self.card_due = None;
+        self.remember_card(false).await;
+        self.start_after_card().await;
+    }
+
+    async fn remember_card(&mut self, is_in: bool) {
+        if self.card_in != Some(is_in) {
+            self.card_in = Some(is_in);
+            self.save_settings().await;
+        }
+    }
 
     async fn start(&mut self, m: Medium) {
         // The game counts as playing once its core sends `ready` (see `on_core`).
@@ -2059,6 +2157,7 @@ impl Console {
             Input::SetVolume(v) => return self.set_volume(v).await,
             Input::SetChannels(id) => return self.set_channels(&id).await,
             Input::SetLanguage(id) => return self.set_language(&id).await,
+            Input::SetTimezone(id) => return self.set_timezone(&id).await,
             Input::SetDisplayMode { output, mode } => {
                 if firstboot::set_mode(&output, &mode).await {
                     self.send(Ui::Log {
@@ -2215,6 +2314,7 @@ impl Console {
             | Input::PlayDisc
             | Input::NotNow
             | Input::SetLanguage(_)
+            | Input::SetTimezone(_)
             | Input::SetDisplayMode { .. }
             | Input::FirstBootDone
             | Input::InstallerRescan
@@ -2710,6 +2810,7 @@ impl Console {
             appearance: self.appearance.clone(),
             accent: self.accent.clone(),
             startup_disc: self.startup_disc.clone(),
+            timezone: self.timezone.clone(),
             language: self.language.clone(),
             languages: language::LANGUAGES
                 .iter()
@@ -2757,6 +2858,7 @@ impl Console {
             volume: self.volume,
             channels: self.channels.clone(),
             update_pin: self.update_pin.clone(),
+            card_in: self.card_in,
         };
         if let Err(e) = write_toml(&self.cfg.data_dir.join("console.toml"), &settings) {
             self.send(Ui::Log {
@@ -2836,6 +2938,30 @@ impl Console {
     }
 
     /// Settings > Language: remember it (games get it from the next launch on).
+    async fn set_timezone(&mut self, id: &str) {
+        if timezone::is_known(id) && id != self.timezone {
+            // Only the appliance's clock is ours to set.
+            let set = match self.cfg.system {
+                Some(_) => timezone::set(id).await,
+                None => Ok(()),
+            };
+            match set {
+                Ok(()) => self.timezone = id.to_string(),
+                Err(e) => {
+                    self.send(Ui::Log {
+                        message: format!("timedatectl: {e}"),
+                    })
+                    .await;
+                    self.send(Ui::Info {
+                        message: "The time zone couldn't be set".into(),
+                    })
+                    .await;
+                }
+            }
+        }
+        self.show_settings().await;
+    }
+
     async fn set_language(&mut self, id: &str) {
         if language::is_known(id) && id != self.language {
             self.language = id.to_string();
@@ -3777,6 +3903,102 @@ mod disc_tests {
         let mut r = start_state(false, "", |dir| vec![test_disc(&dir.join("disc"))]);
         // No insert screen first: the home screen would flash before the game.
         assert!(matches!(next(&mut r).await, Ui::Loading { .. }));
+    }
+
+    fn memory_card(root: &Path) -> MediaEvent {
+        std::fs::create_dir_all(root).unwrap();
+        std::fs::write(
+            root.join("card.toml"),
+            "format = 1\nid = \"0f8fad5b-d9cb-469f-a165-70867728950e\"\nname = \"Card A\"\n",
+        )
+        .unwrap();
+        MediaEvent::Inserted(Medium {
+            key: "card".into(),
+            device: "/dev/sda1".into(),
+            root: root.to_path_buf(),
+            read_only: false,
+            disc: false,
+            dev_folder: true,
+            kind: zircon_media::classify(root).expect("a memory card"),
+        })
+    }
+
+    fn stored(r: &Running) -> String {
+        std::fs::read_to_string(r._dir.path().join("data/console.toml")).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_game_waits_for_a_memory_card_that_shows_up_after_the_disc() {
+        let mut r = start_state(false, "card_in = true\n", |dir| {
+            vec![test_disc(&dir.join("disc"))]
+        });
+        assert_eq!(next(&mut r).await, Ui::Reading);
+        // Long after the start-up scan is over.
+        let quiet = tokio::time::timeout(Duration::from_secs(1), next(&mut r)).await;
+        assert!(quiet.is_err(), "started without the card: {quiet:?}");
+        let card = memory_card(&r._dir.path().join("card"));
+        r.media.send(card).await.unwrap();
+        loop {
+            match next(&mut r).await {
+                Ui::Loading { .. } | Ui::Installing { .. } => {}
+                Ui::Playing { saves_to, .. } => {
+                    assert_eq!(saves_to, "Card A");
+                    break;
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_game_starts_without_a_card_that_never_comes_and_the_next_start_does_not_wait() {
+        let mut r = start_state(false, "card_in = true\n", |dir| {
+            vec![test_disc(&dir.join("disc"))]
+        });
+        let began = std::time::Instant::now();
+        assert_eq!(next(&mut r).await, Ui::Reading);
+        assert!(matches!(next(&mut r).await, Ui::Loading { .. }));
+        assert!(began.elapsed() >= STARTUP_CARD_WAIT - Duration::from_secs(1));
+        assert!(stored(&r).contains("card_in = false"), "{}", stored(&r));
+
+        let mut r = start_state(false, "card_in = false\n", |dir| {
+            vec![test_disc(&dir.join("disc"))]
+        });
+        assert!(matches!(next(&mut r).await, Ui::Loading { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_disc_taken_out_while_it_waits_for_the_card_does_not_start() {
+        let mut r = start_state(false, "card_in = true\n", |dir| {
+            vec![test_disc(&dir.join("disc"))]
+        });
+        assert_eq!(next(&mut r).await, Ui::Reading);
+        r.media
+            .send(MediaEvent::Removed {
+                key: "/org/freedesktop/UDisks2/block_devices/sr0".into(),
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            next(&mut r).await,
+            Ui::InsertScreen { disc: None, .. }
+        ));
+        let card = memory_card(&r._dir.path().join("card"));
+        r.media.send(card).await.unwrap();
+        let quiet = tokio::time::timeout(Duration::from_secs(1), next(&mut r)).await;
+        assert!(quiet.is_err(), "{quiet:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn settings_change_the_time_zone() {
+        let mut r = start();
+        assert!(matches!(next(&mut r).await, Ui::InsertScreen { .. }));
+        for (id, shown) in [("Asia/Tokyo", "Asia/Tokyo"), ("Moon/Crater", "Asia/Tokyo")] {
+            r._input.send(Input::SetTimezone(id.into())).await.unwrap();
+            assert!(
+                matches!(next(&mut r).await, Ui::Settings { timezone, .. } if timezone == shown)
+            );
+        }
     }
 
     #[tokio::test]

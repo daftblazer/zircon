@@ -270,7 +270,7 @@ fn scenarios() -> Vec<Scenario> {
                 to: "Card A".into(),
             }]
         }),
-        // A new console (a fresh data folder): Language, Display, Controller and Network, then
+        // A new console (a fresh data folder): Language, Time Zone, Display, Controller and Network, then
         // the insert screen they end in. The display and network lists are put in by hand (the
         // real ones are this machine's).
         Scenario {
@@ -440,7 +440,7 @@ fn scenarios() -> Vec<Scenario> {
         },
         // Two installed games: their rows on the Storage page, and Delete with its confirmation.
         Scenario {
-            max_depth: 13,
+            max_depth: 14,
             ..s(
                 "installs",
                 |fx| {
@@ -696,6 +696,42 @@ fn scenarios() -> Vec<Scenario> {
                         }),
                         look: look_of(fx),
                     }]
+                },
+            )
+        },
+        // A notice over it, as after a game quit: clear of the Play button and both pills.
+        Scenario {
+            wait_ms: 3000,
+            max_depth: 2,
+            ..s(
+                "insertedtoast",
+                |fx| {
+                    first_boot_done(fx);
+                    fake_label(&fx.data.join("walk-art/label.png"));
+                    fake_title_art(&fx.data.join("walk-art/title.png"));
+                    fake_backdrop(&fx.data.join("walk-art/backdrop.png"));
+                },
+                |fx| {
+                    vec![
+                        Ui::InsertScreen {
+                            card: CardStatus::None,
+                            disc: Some(InsertedDisc {
+                                title: "Walk Game".into(),
+                                art: Some(fx.data.join("walk-art/title.png").display().to_string()),
+                                label: Some(
+                                    fx.data.join("walk-art/label.png").display().to_string(),
+                                ),
+                                backdrop: Some(
+                                    fx.data.join("walk-art/backdrop.png").display().to_string(),
+                                ),
+                                wanted: None,
+                            }),
+                            look: look_of(fx),
+                        },
+                        Ui::Saved {
+                            to: "Memory Card".into(),
+                        },
+                    ]
                 },
             )
         },
@@ -1311,7 +1347,7 @@ impl Rules {
                 // The first-boot pages: Back on the first does nothing, and a single row has
                 // nowhere to move to.
                 q(r"^firstboot#[0-9]+:0/.*\|key Esc$"),
-                q(r"^firstboot#[0-9]+:[23]/.*\|key (Up|Down)$"),
+                q(r"^firstboot#[0-9]+:[34]/.*\|key (Up|Down)$"),
                 // The installer's pages (each its own scenario): the confirmation's hold needs a
                 // real held key, and single-row pages have nowhere to move to.
                 q(r"^installer#0:(Hold A to erase and install|Starting)@.*\|key Return$"),

@@ -1,11 +1,11 @@
-//! The screens of a console that was never set up: the first-boot flow (Language, Display,
-//! Controller, Network) and the installer stick's (choose a drive, confirm by holding A, watch the
+//! The screens of a console that was never set up: the first-boot flow (Language, Time
+//! zone, Display, Controller, Network) and the installer stick's (choose a drive, confirm by holding A, watch the
 //! copy, restart). Keys and gamepad only. They are drawn in the dark look with the red accent
 //! whatever the player's choice is: they come before any choice exists.
 
 use std::time::Instant;
 
-use iced::widget::{column, container};
+use iced::widget::{column, container, scrollable};
 use iced::{Color, Length};
 
 use super::{Acts, act};
@@ -13,9 +13,16 @@ use crate::motion;
 use crate::state::Ctx;
 use crate::theme::{self, with_alpha};
 use crate::widgets::*;
+use zircon_console::timezone;
 
 /// The rows of `rows` in a window of `height`, scrolled so the focused one shows.
-fn scrolling_list<'a>(cx: &Cx, rows: &[Row], state: &ListState, width: f32, height: f32) -> El<'a> {
+pub(super) fn scrolling_list<'a>(
+    cx: &Cx,
+    rows: &[Row],
+    state: &ListState,
+    width: f32,
+    height: f32,
+) -> El<'a> {
     let (geo, full) = row_geometry(cx.u, rows);
     let focus = geo.get(state.current).map_or(0.0, |g| g.0 + g.1);
     let offset = motion::track(
@@ -71,8 +78,12 @@ fn wizard<'a>(
 
 // ---- first boot ----
 
-/// The steps: 0 Language, 1 Display, 2 Controller, 3 Network.
-const TITLES: [&str; 4] = ["Language", "Display", "Controller", "Network"];
+const TITLES: [&str; 5] = ["Language", "Time Zone", "Display", "Controller", "Network"];
+const LANGUAGE: usize = 0;
+const TIME_ZONE: usize = 1;
+const DISPLAY: usize = 2;
+const CONTROLLER: usize = 3;
+const NETWORK: usize = 4;
 
 pub struct FirstBoot {
     pub step: usize,
@@ -100,16 +111,24 @@ impl FirstBoot {
             .unwrap_or(0)
     }
 
+    /// The zone in use; a console that has none yet starts at the top of the list.
+    fn zone_index(c: &Ctx) -> usize {
+        timezone::all()
+            .position(|z| z.id == c.settings.timezone && z.id != timezone::UTC)
+            .unwrap_or(0)
+    }
+
     /// The rows of the page.
     fn rows(&self, c: &Ctx) -> Vec<Row> {
         match self.step {
-            0 => c
+            LANGUAGE => c
                 .settings
                 .languages
                 .iter()
                 .map(|l| Row::new(l.name.clone()))
                 .collect(),
-            1 => match c.first_boot.outputs.first() {
+            TIME_ZONE => timezone::all().map(|z| Row::new(z.name)).collect(),
+            DISPLAY => match c.first_boot.outputs.first() {
                 None => vec![Row::new("Continue")],
                 Some(o) => {
                     let current = o.modes.iter().find(|m| m.current);
@@ -126,7 +145,7 @@ impl FirstBoot {
                     rows
                 }
             },
-            2 => vec![Row::new("Continue")],
+            CONTROLLER => vec![Row::new("Continue")],
             _ => vec![Row::new("Continue offline")],
         }
     }
@@ -145,10 +164,10 @@ impl FirstBoot {
     fn go(&mut self, to: usize, c: &Ctx) {
         self.step = to.min(TITLES.len() - 1);
         self.pad_confirmed = false;
-        let i = if self.step == 0 {
-            Self::language_index(c)
-        } else {
-            0
+        let i = match self.step {
+            LANGUAGE => Self::language_index(c),
+            TIME_ZONE => Self::zone_index(c),
+            _ => 0,
         };
         self.list.jump(i);
     }
@@ -156,7 +175,7 @@ impl FirstBoot {
     /// The console said something new: the language list arrives with the first settings, and the
     /// cursor goes to the one in use.
     pub fn sync(&mut self, c: &Ctx) {
-        if self.step == 0 && self.list.current == 0 {
+        if self.step == LANGUAGE && self.list.current == 0 {
             self.list.jump(Self::language_index(c));
         }
         let rows = self.rows(c);
@@ -165,13 +184,19 @@ impl FirstBoot {
 
     fn chosen(&mut self, i: usize, c: &Ctx, out: &mut Acts) {
         match self.step {
-            0 => {
+            LANGUAGE => {
                 if let Some(l) = c.settings.languages.get(i) {
                     act(out, "language", &l.id);
                 }
-                self.go(1, c);
+                self.go(TIME_ZONE, c);
             }
-            1 => match c.first_boot.outputs.first() {
+            TIME_ZONE => {
+                if let Some(z) = timezone::all().nth(i) {
+                    act(out, "time-zone", z.id);
+                }
+                self.go(DISPLAY, c);
+            }
+            DISPLAY => match c.first_boot.outputs.first() {
                 Some(o) if i > 0 => {
                     let modes: Vec<_> = o.modes.iter().filter(|m| !m.current).collect();
                     if let Some(m) = modes.get(i - 1) {
@@ -180,16 +205,16 @@ impl FirstBoot {
                     }
                     self.list.jump(0);
                 }
-                _ => self.go(2, c),
+                _ => self.go(CONTROLLER, c),
             },
-            2 => self.go(3, c),
+            CONTROLLER => self.go(NETWORK, c),
             _ => act(out, "first-boot-done", ""),
         }
     }
 
     pub fn nav(&mut self, c: &Ctx, now: Instant, action: &str, out: &mut Acts) {
         // A pad button on the controller page confirms the pad; the next press moves on.
-        if self.step == 2 && c.from_pad && !self.pad_confirmed {
+        if self.step == CONTROLLER && c.from_pad && !self.pad_confirmed {
             self.pad_confirmed = true;
             return;
         }
@@ -215,9 +240,11 @@ impl FirstBoot {
         let (_, (_, _, pw0, _)) = settings_panes(cx);
         let side_w = pw0 - 64.0 * u - 600.0 * u - 40.0 * u;
         let info = match self.step {
-            0 => "Choose your language. Video discs and games that follow the console use it."
+            LANGUAGE => "Choose your language. Video discs and games that follow the console use it."
                 .to_string(),
-            1 => match c.first_boot.outputs.first() {
+            TIME_ZONE => "Choose the place nearest to you with the same time. The clock on the home screen follows it."
+                .to_string(),
+            DISPLAY => match c.first_boot.outputs.first() {
                 Some(o) => format!(
                     "This display is {}{}. Pick another mode to try it, or continue.",
                     o.name,
@@ -232,12 +259,12 @@ impl FirstBoot {
                     cx.h.round()
                 ),
             },
-            2 if self.pad_confirmed => "Controller found. Press any button to continue.".into(),
-            2 => "Press any button on your controller to check that it works. No controller? Continue with the keyboard.".into(),
+            CONTROLLER if self.pad_confirmed => "Controller found. Press any button to continue.".into(),
+            CONTROLLER => "Press any button on your controller to check that it works. No controller? Continue with the keyboard.".into(),
             _ => "Games and updates come from discs and drives; the console works fully offline, and nothing connects to a network by itself.".into(),
         };
         let mut side = column![page_text(info, 30.0 * u, t.text_soft, side_w)].spacing(22.0 * u);
-        if self.step == 3 {
+        if self.step == NETWORK {
             for l in &c.first_boot.links {
                 let state = if !l.address.is_empty() {
                     format!("connected, {}", l.address)
@@ -551,18 +578,36 @@ impl Installer {
         );
         let list: El = if busy {
             plain_list(cx, &rows, rw)
+        } else if hold_row && self.hold > 0.0 {
+            // The held row gives up its solid plate, so that the white filling it shows.
+            plain_list(cx, &rows, rw)
         } else {
             menu_list(cx, &rows, &st_list, rw)
         };
         let mut items: Vec<El> = vec![at(0.0, 0.0, list)];
-        let frac = if hold_row {
-            Some((self.hold, warn))
-        } else if busy {
-            Some((st.percent.map_or(0.0, |p| f32::from(p) / 100.0), t.accent))
+        if hold_row && self.hold > 0.0 {
+            // The white plate with its dark words comes back from the left as A is held (a
+            // scrollable, as that alone lays its content out wider than what it shows).
+            let plate = container(menu_list(cx, &rows, &st_list, rw)).width(rw);
+            let h = row_geometry(u, &rows).1;
+            let side = scrollable::Direction::Horizontal(scrollable::Scrollbar::hidden());
+            items.push(at(
+                0.0,
+                0.0,
+                container(
+                    scrollable(plate)
+                        .direction(side)
+                        .width(rw * self.hold)
+                        .height(h),
+                ),
+            ));
+        }
+        let frac = if busy {
+            Some(st.percent.map_or(0.0, |p| f32::from(p) / 100.0))
         } else {
             None
         };
-        if let Some((f, color)) = frac
+        if let Some(f) = frac
             && f > 0.0
         {
             // The row's own fill: how far the hold or the copy is.
@@ -576,7 +621,7 @@ impl Installer {
                             rw * f,
                             *h,
                             theme::RADIUS_ROW * u,
-                            with_alpha(color, 0.45 * color.a),
+                            with_alpha(t.accent, 0.45 * t.accent.a),
                         ),
                     ));
                 }
@@ -735,7 +780,7 @@ mod tests {
     }
 
     #[test]
-    fn first_boot_walks_four_steps_and_ends_with_the_done_mark() {
+    fn first_boot_walks_its_steps_and_ends_with_the_done_mark() {
         let mut c = Ctx::new(false);
         c.settings.languages = vec![zircon_console::LanguageChoice {
             id: "english".into(),
@@ -746,15 +791,18 @@ mod tests {
         let mut out = Acts::new();
         s.nav(&c, now, "accept", &mut out);
         assert_eq!(out, vec![("language".into(), "english".into())]);
+        out.clear();
+        s.nav(&c, now, "accept", &mut out);
+        assert_eq!(out, vec![("time-zone".into(), "America/New_York".into())]);
         for _ in 0..2 {
             s.nav(&c, now, "accept", &mut out);
         }
-        assert_eq!(s.step, 3);
+        assert_eq!(s.step, NETWORK);
         out.clear();
         s.nav(&c, now, "accept", &mut out);
         assert_eq!(out, vec![("first-boot-done".into(), String::new())]);
         s.nav(&c, now, "back", &mut out);
-        assert_eq!(s.step, 2);
+        assert_eq!(s.step, CONTROLLER);
     }
 
     #[test]
@@ -762,12 +810,12 @@ mod tests {
         let mut c = Ctx::new(false);
         c.from_pad = true;
         let mut s = FirstBoot::open(&c);
-        s.step = 2;
+        s.step = CONTROLLER;
         let now = Instant::now();
         let mut out = Acts::new();
         s.nav(&c, now, "accept", &mut out);
-        assert!(s.pad_confirmed && s.step == 2);
+        assert!(s.pad_confirmed && s.step == CONTROLLER);
         s.nav(&c, now, "accept", &mut out);
-        assert_eq!(s.step, 3);
+        assert_eq!(s.step, NETWORK);
     }
 }

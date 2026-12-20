@@ -254,6 +254,7 @@ pub fn input_for(name: &str, arg: &str) -> Option<Input> {
         "play-disc" => Input::PlayDisc,
         "not-now" => Input::NotNow,
         "language" => Input::SetLanguage(arg_s()),
+        "time-zone" => Input::SetTimezone(arg_s()),
         "first-boot-done" => Input::FirstBootDone,
         "install-to" => Input::InstallTo(arg_s()),
         "installer-rescan" => Input::InstallerRescan,

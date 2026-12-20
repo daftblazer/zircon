@@ -12,7 +12,8 @@ ARG DXVK=v3.2.1
 ARG VKD3D_PROTON=v3.2
 # 64-bit Wine with the new WoW64 for 32-bit games (--enable-archs): no 32-bit Linux libraries at
 # all. PE parts are built with MinGW; the Unix parts link the image's own libraries.
-# RPM Fusion's ffmpeg, the one the image has (Wine decodes games' videos with it).
+# RPM Fusion's ffmpeg, the one the image has (Wine opens games' MP4, AVI and WMV files with it), and
+# GStreamer: Wine opens every other kind (WebM) and decodes H.264, WMV and AAC only through it.
 RUN dnf -y install \
         "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
     && dnf -y swap --allowerasing ffmpeg-free ffmpeg || true
@@ -27,20 +28,21 @@ RUN dnf -y install --setopt=install_weak_deps=False --allowerasing \
         libX11-devel libXext-devel libXcursor-devel libXi-devel libXrandr-devel libXrender-devel \
         libXfixes-devel libXinerama-devel libXcomposite-devel libXxf86vm-devel libxkbfile-devel \
         pulseaudio-libs-devel alsa-lib-devel systemd-devel libusb1-devel SDL2-devel \
-        ffmpeg-devel dbus-devel \
+        ffmpeg-devel gstreamer1-devel gstreamer1-plugins-base-devel dbus-devel \
     && dnf clean all
 WORKDIR /src
 RUN git clone -q --depth 1 --branch "$WINE" https://gitlab.winehq.org/wine/wine.git
 RUN mkdir wine-out && cd wine-out \
     && ../wine/configure --prefix=/usr/lib/zircon/wine --enable-archs=i386,x86_64 --disable-tests \
-        --with-vulkan --with-x --with-wayland --with-pulse --with-ffmpeg --with-freetype --with-gnutls \
+        --with-vulkan --with-x --with-wayland --with-pulse --with-ffmpeg --with-gstreamer --with-freetype --with-gnutls \
         --with-udev --with-sdl \
         --without-cups --without-sane --without-gphoto --without-capi --without-oss --without-pcap \
         --without-krb5 --without-netapi --without-opencl --without-pcsclite --without-v4l2 \
-        --without-gstreamer --without-gssapi --without-coreaudio \
+        --without-gssapi --without-coreaudio \
     2>&1 | tee /src/wine-configure.log | tail -40 \
     && grep -q "ntsync" include/config.h \
     && make -j"$(nproc)" >/src/wine-make.log 2>&1 || { tail -40 /src/wine-make.log; exit 1; } \
+    && test -f dlls/winegstreamer/winegstreamer.so \
     && make install-lib DESTDIR=/out >/dev/null 2>&1 \
     && rm -rf /src/wine-out
 RUN git clone -q --depth 1 --recurse-submodules --shallow-submodules --branch "$DXVK" https://github.com/doitsujin/dxvk.git \

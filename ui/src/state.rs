@@ -31,6 +31,7 @@ pub struct SettingsInfo {
     pub appearance: String,
     pub accent: String,
     pub startup_disc: String,
+    pub timezone: String,
     pub language: String,
     pub languages: Vec<LanguageChoice>,
     pub installs: Vec<InstallInfo>,

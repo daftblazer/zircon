@@ -324,7 +324,8 @@ program is installed in one of those folders.
 A console without `<data>/first-boot-done` shows a short keys-and-gamepad flow before the insert
 screen (`ui/src/screens/firstrun.rs`: always the dark look with the red accent, as it must work before
 any choice is made). Pages, one list each: **Language** (the console's language, a
-Steam API name; the system locale's is preselected), **Display** (the first output
+Steam API name; the system locale's is preselected), **Time Zone** (about sixty places by region;
+the system uses the chosen one at once; nothing looks up where the console is), **Display** (the first output
 `wlr-randr` lists and its modes, to try another or continue; when the compositor can't list
 outputs, as under gamescope, it says the display is set by the system and moves on), **Controller**
 (a button press on a pad confirms it; the keyboard continues without one), **Network** (the
@@ -333,7 +334,8 @@ nothing, and setting up a network is not built, so the only choice is to continu
 goes to the previous page. The last page writes the mark and shows the insert screen. A disc that
 goes in during the flow takes over as usual (first boot then shows again at the next start).
 `zircon play` (the text console) counts first boot as shown. The same Language list is in
-Settings (`console.toml`, `language`).
+Settings (`console.toml`, `language`), and the time zones are under Settings > System > Time Zone
+(`timedatectl`, so the zone is the system's own setting).
 
 ## Themes
 
@@ -470,7 +472,7 @@ answers it.
 | Mouse mode | Turns this pad into the mouse and back, as holding Guide does (greyed out for a passthrough game). |
 | Saves | Pauses the game and opens the save manager. |
 | Reset game | Starts the game again (the old Reset; plain games only). |
-| Quit game | The console's quit (`Quit game` above), with the saving and "Safe to remove" as before. Set apart under a hairline. |
+| Quit game | The console's quit (`Quit game` above), with the saving as before. Set apart under a hairline. |
 
 A greyed row can be focused; its reason is shown above the foot.
 

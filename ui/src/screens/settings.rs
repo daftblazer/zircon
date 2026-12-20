@@ -5,6 +5,7 @@ use std::time::Instant;
 use iced::Length;
 use iced::widget::{container, row, text};
 use zircon_console::display::{Mode, Setting};
+use zircon_console::timezone;
 
 use super::{Acts, Memory, act};
 use crate::state::Ctx;
@@ -18,6 +19,8 @@ struct Entry {
     icon: &'static str,
     /// What goes to the console (or the shell) when chosen; "" for none.
     act: &'static str,
+    /// What goes with it.
+    arg: &'static str,
     /// The page it opens.
     page: Option<&'static str>,
     detail: String,
@@ -29,6 +32,7 @@ fn entry(label: &str, icon: &'static str, detail: &str, hint: &str) -> Entry {
         label: label.into(),
         icon,
         act: "",
+        arg: "",
         page: None,
         detail: detail.into(),
         hint: hint.into(),
@@ -59,6 +63,25 @@ fn name_of<'a>(list: &[(&'a str, &'a str)], id: &str) -> &'a str {
     list.iter()
         .find(|(i, _)| *i == id)
         .map_or(list[0].1, |(_, n)| n)
+}
+
+/// The pages of the time zones' regions ([`timezone::REGIONS`], in that order).
+const REGION_PAGES: [&str; timezone::REGIONS.len()] =
+    ["tz0", "tz1", "tz2", "tz3", "tz4", "tz5", "tz6"];
+
+fn region(page: &str) -> Option<&'static timezone::Region> {
+    let i = REGION_PAGES.iter().position(|p| *p == page)?;
+    timezone::REGIONS.get(i)
+}
+
+/// How many levels down a page is.
+fn depth(page: &str) -> i32 {
+    match page {
+        "" => 0,
+        "timezone" => 2,
+        p if region(p).is_some() => 3,
+        _ => 1,
+    }
 }
 
 /// Settings: a short top level (Display, Sound, Controllers, Appearance, System, Updates) whose
@@ -97,7 +120,39 @@ impl Settings {
             .find(|l| l.id == info.language)
             .map_or("English", |l| l.name.as_str());
         let pads = c.pad_count();
+        if let Some(r) = region(&self.page) {
+            return r
+                .zones
+                .iter()
+                .map(|z| {
+                    let on = z.id == info.timezone;
+                    let mut e = entry(z.name, "globe", if on { "In use" } else { "" }, "");
+                    e.arg = z.id;
+                    e.act("time-zone")
+                })
+                .collect();
+        }
         match self.page.as_str() {
+            "timezone" => timezone::REGIONS
+                .iter()
+                .zip(REGION_PAGES)
+                .map(|(r, page)| {
+                    let here = r.zones.iter().any(|z| z.id == info.timezone);
+                    // A region of one zone is chosen here, with no page of its own.
+                    if let [z] = r.zones {
+                        let on = if here { "In use" } else { "" };
+                        let mut e = entry(z.name, "globe", on, "The clock follows it.");
+                        e.arg = z.id;
+                        return e.act("time-zone");
+                    }
+                    let detail = if here {
+                        timezone::name(&info.timezone)
+                    } else {
+                        "\u{203a}"
+                    };
+                    entry(r.name, "globe", detail, "The clock follows it.").page(page)
+                })
+                .collect(),
             "appearance" => vec![
                 entry("Mode", "display", &stepping(appearance), "Dark or light.").act("appearance"),
                 entry(
@@ -117,6 +172,13 @@ impl Settings {
                         "For video discs and for games that follow the console.",
                     )
                     .act("language"),
+                    entry(
+                        "Time Zone",
+                        "globe",
+                        timezone::name(&info.timezone),
+                        "For the clock and the times of saves.",
+                    )
+                    .page("timezone"),
                     entry(
                         "Disc in at start-up",
                         "drive",
@@ -263,7 +325,7 @@ impl Settings {
                     "System",
                     "gear",
                     "\u{203a}",
-                    "Language, start-up, saves, storage.",
+                    "Language, time zone, start-up, saves, storage.",
                 )
                 .page("system"),
                 entry("Updates", "update", "\u{203a}", &format!("{policy}.")).page("updates"),
@@ -282,9 +344,28 @@ impl Settings {
     fn title(&self) -> &'static str {
         match self.page.as_str() {
             "appearance" => "Appearance",
+            "timezone" => "Time Zone",
+            p if region(p).is_some() => region(p).map_or("", |r| r.name),
             "system" => "System",
             "updates" => "Updates",
             _ => "Settings",
+        }
+    }
+
+    /// The place of the top level the page belongs to (marked in the sidebar).
+    fn place(&self) -> &'static str {
+        match self.page.as_str() {
+            p if p == "timezone" || region(p).is_some() => "System",
+            _ => self.title(),
+        }
+    }
+
+    /// Where B goes from the page.
+    fn parent(&self) -> &'static str {
+        match self.page.as_str() {
+            "timezone" => "system",
+            p if region(p).is_some() => "timezone",
+            _ => "",
         }
     }
 
@@ -356,14 +437,17 @@ impl Settings {
                     Self::step(c, e.act, 1, out);
                 } else if !e.act.is_empty() {
                     memory.set_row(&self.page, self.list.current);
-                    act(out, e.act, "");
+                    act(out, e.act, e.arg);
+                    if e.act == "time-zone" {
+                        self.show(memory, c, "system");
+                    }
                 }
             }
             Nav::Moved => {}
             Nav::None => {
                 if action == "back" {
                     if !self.page.is_empty() {
-                        self.show(memory, c, "");
+                        self.show(memory, c, self.parent());
                     } else {
                         memory.forget();
                         act(out, "close", "");
@@ -379,7 +463,7 @@ impl Settings {
 
     pub fn view<'a>(&self, cx: &Cx, c: &Ctx) -> El<'a> {
         // A page of Settings arrives in the content pane; the sidebar stays.
-        let cx = &page_cx(cx, &self.page, i32::from(!self.page.is_empty()));
+        let cx = &page_cx(cx, &self.page, depth(&self.page));
         let ccx = cx.content();
         let (u, t) = (cx.u, &ccx.look);
         let entries = self.entries(c);
@@ -431,7 +515,7 @@ impl Settings {
         settings_frame(
             cx,
             "Settings",
-            plain_list(cx, &places(c, self.title()), SIDEBAR_ROW_W * u),
+            plain_list(cx, &places(c, self.place()), SIDEBAR_ROW_W * u),
             self.title(),
             body,
             status_line(&ccx, ""),
@@ -481,8 +565,13 @@ pub fn settings_body<'a>(
     let mut l: Vec<El> = Vec::new();
     let mut y = 0.0;
     if let Some(st) = state {
-        l.push(at(0.0, 0.0, menu_list(cx, rows, st, w)));
-        y = row_geometry(u, rows).1 + 28.0 * u;
+        let full = row_geometry(u, rows).1;
+        l.push(if full > h {
+            super::firstrun::scrolling_list(cx, rows, st, w, h)
+        } else {
+            at(0.0, 0.0, menu_list(cx, rows, st, w))
+        });
+        y = full.min(h) + 28.0 * u;
     } else if !hint.is_empty() {
         // The top level: the hint is the page's text, extras go under it.
         let size = 32.0 * u;

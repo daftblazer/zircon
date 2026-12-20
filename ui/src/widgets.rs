@@ -166,6 +166,12 @@ pub fn spaced<'a>(s: &str, size: f32, spacing: f32, color: Color, w: Weight) -> 
     r.into()
 }
 
+#[cfg(not(feature = "walk"))]
+unsafe extern "C" {
+    /// Looks at the system's time zone again (cheap when it is the same).
+    safe fn tzset();
+}
+
 /// The time as the status pill and the in-game panel show it ("6:42 PM").
 pub fn clock_text() -> String {
     #[cfg(feature = "walk")]
@@ -177,6 +183,8 @@ pub fn clock_text() -> String {
     {
         // SAFETY: time and localtime_r only write the plain values they are given.
         let (h, m) = unsafe {
+            // The zone may have been changed since (Settings > System > Time Zone).
+            tzset();
             let t = libc::time(std::ptr::null_mut());
             let mut tm: libc::tm = std::mem::zeroed();
             if libc::localtime_r(&t, &mut tm).is_null() {

@@ -1,5 +1,5 @@
 // The console user plays from drives and turns the console off without ever being asked for a
-// password (there's no keyboard), asks for a system update from a drive and switches remote debugging. Nothing else: no
+// password (there's no keyboard), sets the time zone, asks for a system update from a drive and switches remote debugging. Nothing else: no
 // package or account changes.
 polkit.addRule(function (action, subject) {
     if (subject.user !== "zircon") return polkit.Result.NOT_HANDLED;
@@ -19,6 +19,7 @@ polkit.addRule(function (action, subject) {
         "org.freedesktop.login1.suspend-multiple-sessions",
         "org.freedesktop.login1.inhibit-delay-sleep",
         "org.freedesktop.login1.inhibit-delay-shutdown",
+        "org.freedesktop.timedate1.set-timezone",
     ];
     if (allowed.indexOf(action.id) >= 0) return polkit.Result.YES;
     // Asking the root helper to stage a system update from a drive; it checks the update itself.
