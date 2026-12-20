@@ -169,7 +169,7 @@ impl Settings {
                         "Language",
                         "globe",
                         &stepping(language),
-                        "For video discs and for games that follow the console.",
+                        "For games that follow the console.",
                     )
                     .act("language"),
                     entry(

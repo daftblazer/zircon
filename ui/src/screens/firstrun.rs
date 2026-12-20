@@ -1,6 +1,6 @@
 //! The screens of a console that was never set up: the first-boot flow (Language, Time
 //! zone, Display, Controller, Network) and the installer stick's (choose a drive, confirm by holding A, watch the
-//! copy, restart). Keys and gamepad only. They are drawn in the dark look with the red accent
+//! copy, restart). Keys and gamepad only. They are drawn in the dark look with the white accent
 //! whatever the player's choice is: they come before any choice exists.
 
 use std::time::Instant;
@@ -240,7 +240,7 @@ impl FirstBoot {
         let (_, (_, _, pw0, _)) = settings_panes(cx);
         let side_w = pw0 - 64.0 * u - 600.0 * u - 40.0 * u;
         let info = match self.step {
-            LANGUAGE => "Choose your language. Video discs and games that follow the console use it."
+            LANGUAGE => "Choose your language. Games that follow the console use it."
                 .to_string(),
             TIME_ZONE => "Choose the place nearest to you with the same time. The clock on the home screen follows it."
                 .to_string(),

@@ -11,13 +11,13 @@ ARG BASE=quay.io/fedora/fedora-bootc:44
 ARG WINE=localhost/zircon-wine:x86_64
 FROM ${WINE} AS wine
 
-# --- The shell, the CLI and the video player ------------------------------------------------
+# --- The shell, the CLI and the input service -----------------------------------------------
 # build-env alone (the toolchain, no source) is what scripts/dev-push.sh builds in, so a pushed
 # program is linked against the same libraries as the image's.
 FROM ${BASE} AS build-env
 RUN dnf -y install --setopt=install_weak_deps=False \
         cargo rust gcc gcc-c++ clang lld make pkgconf-pkg-config \
-        SDL3-devel mpv-devel systemd-devel fontconfig-devel freetype-devel \
+        SDL3-devel systemd-devel fontconfig-devel freetype-devel \
         libxkbcommon-devel wayland-devel libX11-devel mesa-libEGL-devel \
     && dnf clean all
 
@@ -28,11 +28,10 @@ COPY . /src
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/cache \
     t=/cache/target-$(uname -m) \
-    && CARGO_TARGET_DIR=$t cargo build --release --locked -p zircon-ui -p zircon-cli -p zircon-video -p zircon-input \
+    && CARGO_TARGET_DIR=$t cargo build --release --locked -p zircon-ui -p zircon-cli -p zircon-input \
     && install -Dm755 $t/release/zircon-ui /out/usr/bin/zircon-ui \
     && install -Dm755 $t/release/zircon /out/usr/bin/zircon \
-    && install -Dm755 $t/release/zircon-input /out/usr/bin/zircon-input \
-    && install -Dm755 $t/release/zircon-video /out/usr/lib/zircon/players/zircon-video
+    && install -Dm755 $t/release/zircon-input /out/usr/bin/zircon-input
 
 # --- What the appliance and the installer stick share: everything but Wine --------------------
 FROM ${BASE} AS system-base
@@ -42,7 +41,7 @@ RUN dnf -y install \
         "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm" \
     && dnf clean all
 # The session compositor and its GPU stack, the UI's windowing libraries (iced loads Wayland, X11
-# and xkb at run time), libmpv and ffmpeg for the video player, the libraries games and Wine load
+# and xkb at run time), ffmpeg for the movies in Windows games, the libraries games and Wine load
 # from the system (SDL, X11, sound, TLS, USB: games bring everything else themselves),
 # drives and cards, unpacking packed games (unsquashfs), sound, controllers (udev rules, Bluetooth), fonts, growing
 # the root partition on first boot, Wi-Fi for the optional network, sshd for remote debugging (off
@@ -56,7 +55,7 @@ RUN set -eu; \
         gamescope cage wlr-randr grim xorg-x11-server-Xwayland mesa-dri-drivers mesa-vulkan-drivers vulkan-loader \
         libva $hwdec \
         libxkbcommon libxkbcommon-x11 libX11 libXcursor libXi libXrandr libxcb libwayland-client libwayland-cursor \
-        SDL3 sdl2-compat mpv-libs ffmpeg-libs \
+        SDL3 sdl2-compat ffmpeg-libs \
         libXext libXfixes libXrender libXcomposite libXinerama libXxf86vm mesa-libGL mesa-libEGL \
         alsa-lib pulseaudio-libs fontconfig freetype gnutls libusb1 dbus-libs \
         udisks2 exfatprogs dosfstools fuse3 squashfs-tools cloud-utils-growpart e2fsprogs btrfs-progs \

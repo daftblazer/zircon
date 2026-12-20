@@ -29,7 +29,7 @@ pub enum DebugCmd {
         #[command(flatten)]
         paths: Paths,
     },
-    /// Use these newly built programs (zircon-ui, zircon, zircon-input, zircon-video) in place
+    /// Use these newly built programs (zircon-ui, zircon, zircon-input) in place
     /// of the system's own, until debugging is switched off or the system is updated (root)
     Push {
         files: Vec<PathBuf>,

@@ -1,12 +1,11 @@
-//! `novadisc.toml` (a NovaDisc, `docs/disc-format.md`) and the header of a video
-//! disc's `/NDISC/disc.json`.
+//! `novadisc.toml` (a NovaDisc, `docs/disc-format.md`).
 
 use std::path::Path;
 
 use novadisc_protocol::path::is_safe_relative;
 use serde::{Deserialize, Serialize};
 
-use crate::{GameId, read_small, uuid};
+use crate::{GameId, read_small};
 
 /// The `novadisc` format number this code reads and writes.
 pub const FORMAT: i64 = 1;
@@ -626,49 +625,6 @@ pub fn png_size(path: &Path) -> Option<(u32, u32)> {
     Some((be(16), be(20)))
 }
 
-/// The part of `/NDISC/disc.json` a player reads before handing the disc to its video player
-/// (docs/video-format.md); the rest is checked by `ndu-core`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VideoHeader {
-    pub id: String,
-    pub title: String,
-}
-
-#[derive(Deserialize)]
-struct RawVideoHeader {
-    ndu: String,
-    id: String,
-    title: String,
-}
-
-/// Where a video disc's manifest is, relative to the medium root.
-pub const VIDEO_MANIFEST: &str = "NDISC/disc.json";
-
-impl VideoHeader {
-    pub fn load(root: &Path) -> Result<Self, ManifestProblem> {
-        let text = read_small(&root.join(VIDEO_MANIFEST))
-            .map_err(|e| ManifestProblem::Unreadable(e.to_string()))?;
-        Self::parse(&text)
-    }
-
-    pub fn parse(text: &str) -> Result<Self, ManifestProblem> {
-        let h: RawVideoHeader = serde_json::from_str(text)
-            .map_err(|e| ManifestProblem::Invalid(format!("disc.json: {e}")))?;
-        // 0.x is the only version so far.
-        if !h.ndu.starts_with("0.") {
-            return Err(ManifestProblem::NeedsUpdate(format!("ndu \"{}\"", h.ndu)));
-        }
-        let id = uuid::normalize(&h.id)
-            .ok_or_else(|| ManifestProblem::Invalid(format!("id \"{}\" is not a UUID", h.id)))?;
-        if h.title.trim().is_empty() || h.title.chars().count() > 200 {
-            return Err(ManifestProblem::Invalid(
-                "title must be 1 to 200 characters".into(),
-            ));
-        }
-        Ok(VideoHeader { id, title: h.title })
-    }
-}
-
 /// Why a raw `[[launch]]` entry is skipped: a `platform` or `protocol` value this code doesn't know. Wrong types are left for the typed parse to refuse.
 fn unknown_launch_value(entry: &toml::Value) -> Option<String> {
     const PLATFORMS: [&str; 3] = ["linux-x86_64", "windows-x86_64", "linux-aarch64"];
@@ -1050,23 +1006,6 @@ platforms = ["windows-x86_64"]
         assert_eq!(GameManifest::check_art(dir.path()).len(), 2);
         std::fs::write(art.join("title.png"), "no").unwrap();
         assert_eq!(GameManifest::check_art(dir.path()).len(), 2);
-    }
-
-    #[test]
-    fn parses_video_headers() {
-        let h = VideoHeader::parse(
-            r#"{"ndu": "0.1-dev", "id": "2B9E6D40-1C7A-4F3E-A8D5-6E0F9B2C4A11", "title": "DB", "titles": {}, "main": "x"}"#,
-        )
-        .unwrap();
-        assert_eq!(h.id, "2b9e6d40-1c7a-4f3e-a8d5-6e0f9b2c4a11");
-        assert!(matches!(
-            VideoHeader::parse(r#"{"ndu": "1.0", "id": "x", "title": "DB"}"#),
-            Err(ManifestProblem::NeedsUpdate(_))
-        ));
-        assert!(matches!(
-            VideoHeader::parse(r#"{"ndu": "0.1-dev", "id": "x", "title": "DB"}"#),
-            Err(ManifestProblem::Invalid(_))
-        ));
     }
 
     #[test]

@@ -14,7 +14,7 @@ use std::path::Path;
 
 pub use card::CardManifest;
 pub use game_id::GameId;
-pub use manifest::{GameManifest, Launch, ManifestProblem, Platform, VideoHeader};
+pub use manifest::{GameManifest, Launch, ManifestProblem, Platform};
 
 /// Largest manifest file read from a medium (they are untrusted input).
 pub const MAX_MANIFEST: u64 = 1 << 20;
@@ -26,22 +26,18 @@ pub const MAX_MANIFEST: u64 = 1 << 20;
 pub enum MediumKind {
     /// Has `novadisc.toml`.
     Game(Result<GameManifest, ManifestProblem>),
-    /// Has `/NDISC/disc.json`.
-    Video(Result<VideoHeader, ManifestProblem>),
     /// Has `card.toml`.
     Card(Result<CardManifest, ManifestProblem>),
     /// Nothing of ours: a player must ignore it.
     Other,
 }
 
-/// Looks at a filesystem root: a game disc, a video disc, a card, or something else (`Other`).
+/// Looks at a filesystem root: a game disc, a card, or something else (`Other`).
 /// A medium with several markers is read in that order. `None` only when `root` isn't a
 /// readable folder.
 pub fn classify(root: &Path) -> Option<MediumKind> {
     if root.join(manifest::GAME_MANIFEST).is_file() {
         Some(MediumKind::Game(GameManifest::load(root)))
-    } else if root.join(manifest::VIDEO_MANIFEST).is_file() {
-        Some(MediumKind::Video(VideoHeader::load(root)))
     } else if root.join("card.toml").is_file() {
         Some(MediumKind::Card(CardManifest::load(root)))
     } else if std::fs::read_dir(root).is_ok() {

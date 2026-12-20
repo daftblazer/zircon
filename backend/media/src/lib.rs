@@ -9,9 +9,7 @@ pub mod udisks;
 use std::path::{Path, PathBuf};
 
 pub use novadisc_media::manifest;
-pub use novadisc_media::{
-    CardManifest, GameManifest, Launch, ManifestProblem, Platform, VideoHeader,
-};
+pub use novadisc_media::{CardManifest, GameManifest, Launch, ManifestProblem, Platform};
 pub use novadisc_media::{copy, game_id, hash, time, uuid};
 
 /// The folder of a medium that holds update packages, relative to the medium root.
@@ -73,6 +71,14 @@ pub struct UsbDrive {
     pub contents: Vec<String>,
 }
 
+/// What the console calls a disc an external player plays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoHeader {
+    /// A made-up UUID, the same for every copy of the disc.
+    pub id: String,
+    pub title: String,
+}
+
 /// What a medium is: the standard's kinds, plus Zircon's update drive.
 #[derive(Debug, Clone)]
 // Media events are rare; boxing would buy nothing.
@@ -80,8 +86,9 @@ pub struct UsbDrive {
 pub enum MediumKind {
     /// Has `novadisc.toml`; the manifest, or why it can't be used.
     Game(Result<GameManifest, ManifestProblem>),
-    /// Has `/NDISC/disc.json`.
-    Video(Result<VideoHeader, ManifestProblem>),
+    /// A disc without our manifest that an external player plays, such as a film on Blu-ray.
+    /// [`classify`] never says so (it is `Other` there): the console does, when it has the player.
+    Video(VideoHeader),
     /// Has `card.toml`.
     Card(Result<CardManifest, ManifestProblem>),
     /// None of those, but update packages in `/updates/` (a Zircon update drive).
@@ -120,7 +127,6 @@ pub fn classify(root: &Path) -> Option<MediumKind> {
     use novadisc_media::MediumKind as K;
     match novadisc_media::classify(root)? {
         K::Game(g) => Some(MediumKind::Game(g)),
-        K::Video(v) => Some(MediumKind::Video(v)),
         K::Card(c) => Some(MediumKind::Card(c)),
         K::Other if has_packs(root) => Some(MediumKind::Updates),
         K::Other => Some(MediumKind::Other),

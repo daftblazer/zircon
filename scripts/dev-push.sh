@@ -4,7 +4,7 @@
 #
 #   scripts/dev-push.sh [user@]HOST [PROGRAM...]
 #
-# PROGRAM is any of zircon-ui, zircon, zircon-input, zircon-video (default: zircon-ui zircon).
+# PROGRAM is any of zircon-ui, zircon, zircon-input (default: zircon-ui zircon).
 # The programs are built in the image's own build environment (podman), so they link against
 # the console's libraries; the build cache is in $ZIRCON_DEV_CACHE (default
 # ~/.cache/zircon-dev-build). On the console they replace the system's programs until remote
@@ -33,7 +33,7 @@ fi
 pkgs=(); files=()
 for prog in "$@"; do
     case "$prog" in
-        zircon-ui|zircon-input|zircon-video) pkgs+=(-p "$prog") ;;
+        zircon-ui|zircon-input) pkgs+=(-p "$prog") ;;
         zircon) pkgs+=(-p zircon-cli) ;;
         *) echo "unknown program: $prog" >&2; usage ;;
     esac

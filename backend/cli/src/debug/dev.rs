@@ -1,5 +1,5 @@
-//! Development programs: while remote debugging is on, a newly built shell, CLI, input daemon or
-//! video player can be pushed to the console and used in place of the system's own, with no
+//! Development programs: while remote debugging is on, a newly built shell, CLI or input daemon
+//! can be pushed to the console and used in place of the system's own, with no
 //! image build. The pushed files live in the dev folder (in `/var`) and are bind-mounted over
 //! the read-only system's files, now and at every start (`zircon debug apply`, from
 //! `zircon-dev.service`). They go away when debugging is switched off, and when the system is
@@ -12,11 +12,10 @@ use anyhow::{Context, Result, bail};
 use super::{Paths, run_cmd};
 
 /// What may be replaced: the file's name, and where the system keeps it (under the root).
-pub const PROGRAMS: [(&str, &str); 4] = [
+pub const PROGRAMS: [(&str, &str); 3] = [
     ("zircon-ui", "usr/bin/zircon-ui"),
     ("zircon", "usr/bin/zircon"),
     ("zircon-input", "usr/bin/zircon-input"),
-    ("zircon-video", "usr/lib/zircon/players/zircon-video"),
 ];
 
 const VERSION_FILE: &str = "version";

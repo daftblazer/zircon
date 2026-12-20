@@ -458,8 +458,7 @@ fn kind(k: &MediumKind) -> String {
             }
         ),
         MediumKind::Game(Err(p)) => format!("game disc, unusable: {p} -> \"{}\"", p.message()),
-        MediumKind::Video(Ok(h)) => format!("video \"{}\" ({})", h.title, h.id),
-        MediumKind::Video(Err(p)) => format!("video disc, unusable: {p} -> \"{}\"", p.message()),
+        MediumKind::Video(h) => format!("video \"{}\" ({})", h.title, h.id),
         MediumKind::Card(Ok(c)) => format!("memory card \"{}\" ({})", c.name, c.id),
         MediumKind::Card(Err(p)) => format!("memory card, unusable: {p}"),
         MediumKind::Updates => "update drive".into(),
@@ -491,9 +490,7 @@ pub fn check_medium(root: &Path) -> Result<bool> {
             }
             Ok(true)
         }
-        MediumKind::Game(Err(_)) | MediumKind::Video(Err(_)) | MediumKind::Card(Err(_)) => {
-            Ok(false)
-        }
+        MediumKind::Game(Err(_)) | MediumKind::Card(Err(_)) => Ok(false),
         _ => Ok(true),
     }
 }

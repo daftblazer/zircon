@@ -26,11 +26,6 @@ pub fn cache_dir() -> PathBuf {
     xdg("XDG_CACHE_HOME", ".cache").join(NAME)
 }
 
-/// `$XDG_STATE_HOME/zircon` (else `~/.local/state/zircon`): the video player's resume state.
-pub fn state_dir() -> PathBuf {
-    xdg("XDG_STATE_HOME", ".local/state").join(NAME)
-}
-
 /// `$XDG_RUNTIME_DIR/zircon`: control sockets, game configs, game dir links. Unix socket paths
 /// are limited to 108 bytes, so keep it short.
 pub fn run_dir() -> PathBuf {

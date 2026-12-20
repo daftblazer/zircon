@@ -337,11 +337,7 @@ impl Insert {
                 if c.problem.is_empty() {
                     l.push(at_top_center(
                         cx.h / 2.0 + 168.0 * u,
-                        txt(
-                            "A game or a film starts when its disc goes in",
-                            30.0 * u,
-                            hl.text_dim,
-                        ),
+                        txt("A game starts when its disc goes in", 30.0 * u, hl.text_dim),
                     ));
                 } else {
                     // One clear message about the disc that was in, until it's removed.

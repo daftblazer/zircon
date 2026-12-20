@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 use novadisc_maker::{CheckReport, NewGame};
 use novadisc_media::hash::Algo;
@@ -88,17 +88,6 @@ enum Cmd {
         #[arg(long)]
         gog_auth: Option<PathBuf>,
     },
-    /// Lay out a video disc (/NDISC/disc.json) in OUT, one title per .mkv in --from (sorted by
-    /// name), with the automatic menu
-    NewVideo {
-        out: PathBuf,
-        #[arg(long)]
-        title: String,
-        #[arg(long)]
-        from: Option<PathBuf>,
-        #[arg(long)]
-        id: Option<String>,
-    },
     /// Print the store id of a copy of a game (a GOG install, a Steam install folder), when the
     /// copy says; otherwise say how to find it by hand
     Id { copy: PathBuf },
@@ -111,23 +100,9 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "blake3")]
         algo: HashArg,
     },
-    /// Check a game disc, video disc or memory card: the manifest, that every launch target
-    /// exists in game/, the art sizes; a video disc's streams and menus. Exit status 1 when the
-    /// disc has a defect.
-    Check {
-        root: PathBuf,
-        /// Video discs: also require a standard disc (only baseline codecs, empty `requires`),
-        /// which every player plays
-        #[arg(long)]
-        standard: bool,
-    },
-    /// Video discs: show the `requires` their streams call for (codecs beyond the baseline),
-    /// read from the MKVs; --write puts it in disc.json
-    Requires {
-        root: PathBuf,
-        #[arg(long)]
-        write: bool,
-    },
+    /// Check a game disc or memory card: the manifest, that every launch target exists in game/,
+    /// the art sizes. Exit status 1 when the disc has a defect.
+    Check { root: PathBuf },
     /// Make ROOT (e.g. a freshly formatted stick) a memory card
     Card {
         root: PathBuf,
@@ -183,7 +158,7 @@ fn run(cli: Cli) -> Result<bool> {
                 built.input,
                 out.display()
             );
-            check(&out, false)
+            check(&out)
         }
         Cmd::NewGame {
             out,
@@ -282,7 +257,7 @@ fn run(cli: Cli) -> Result<bool> {
                 manifest.id,
                 out.display()
             );
-            check(&out, false)
+            check(&out)
         }
         Cmd::Registry { copy } => {
             let mut skipped = Vec::new();
@@ -337,28 +312,6 @@ fn run(cli: Cli) -> Result<bool> {
             );
             Ok(true)
         }
-        Cmd::NewVideo {
-            out,
-            title,
-            from,
-            id,
-        } => {
-            let Some(from) = from else {
-                bail!("--from has no .mkv files: a video disc needs at least one title")
-            };
-            let v = novadisc_maker::new_video(&out, &title, &from, id, |_, _| {})?;
-            for i in &v.issues {
-                println!("{i}");
-            }
-            println!(
-                "made video disc \"{}\" ({}, {} titles) in {}",
-                v.title,
-                v.id,
-                v.titles,
-                out.display()
-            );
-            check(&out, false)
-        }
         Cmd::Hashes { dir, algo } => {
             let algo = match algo {
                 HashArg::Sha1 => Algo::Sha1,
@@ -369,33 +322,7 @@ fn run(cli: Cli) -> Result<bool> {
             }
             Ok(true)
         }
-        Cmd::Check { root, standard } => check(&root, standard),
-        Cmd::Requires { root, write } => {
-            let (req, used, issues) = novadisc_maker::requires(&root)?;
-            for i in &issues {
-                println!("{i}");
-            }
-            println!("streams use: {}", used.join(", "));
-            println!(
-                "requires: {}",
-                if req.is_empty() {
-                    "nothing (a standard disc)".to_string()
-                } else {
-                    req.join(", ")
-                }
-            );
-            if write {
-                let file = root.join("NDISC/disc.json");
-                let file = if file.is_file() {
-                    file
-                } else {
-                    root.join("disc.json")
-                };
-                novadisc_maker::set_requires(&file, &req)?;
-                println!("wrote {}", file.display());
-            }
-            Ok(issues.is_empty())
-        }
+        Cmd::Check { root } => check(&root),
         Cmd::Id { copy } => match novadisc_maker::store_id::detect(&copy) {
             Ok(id) => {
                 println!("{id}");
@@ -418,22 +345,12 @@ fn run(cli: Cli) -> Result<bool> {
     }
 }
 
-/// Prints [`novadisc_maker::check`]'s report; `standard` also requires a standard video disc.
-fn check(root: &Path, standard: bool) -> Result<bool> {
+/// Prints [`novadisc_maker::check`]'s report.
+fn check(root: &Path) -> Result<bool> {
     let r: CheckReport = novadisc_maker::check(root)?;
     for l in &r.lines {
         println!("{l}");
     }
     println!("{}", if r.ok { "OK" } else { "FAILED" });
-    if !standard {
-        return Ok(r.ok);
-    }
-    match r.standard {
-        None => bail!("--standard is for video discs"),
-        Some(true) => {
-            println!("a standard disc: baseline codecs only, every NovaDisc player plays it");
-            Ok(r.ok)
-        }
-        Some(false) => Ok(false),
-    }
+    Ok(r.ok)
 }

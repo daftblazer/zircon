@@ -1,12 +1,9 @@
-//! The console's players for discs that aren't games: the built-in video player (an Open Video
-//! Disc) and a small table of external players for discs recognised by their files. A player is
+//! Discs that aren't games: a small table of external players for discs recognised by their files.
+//! Zircon ships none; one installed in a players folder is used. A player is
 //! one program started like a game that speaks the console protocol, with the disc's content as
 //! its `--game-dir`. Nothing more is built here on purpose.
 
 use std::path::{Path, PathBuf};
-
-/// Zircon's own player for NovaDisc video discs (`video/player`).
-pub const VIDEO: &str = "zircon-video";
 
 /// An external player and the files that say a disc is one it plays.
 struct External {
@@ -22,7 +19,7 @@ const EXTERNAL: &[External] = &[External {
 }];
 
 /// The player program `binary` in `dirs` (each a folder holding player programs), if installed.
-pub fn find(dirs: &[PathBuf], binary: &str) -> Option<PathBuf> {
+fn find(dirs: &[PathBuf], binary: &str) -> Option<PathBuf> {
     dirs.iter().map(|d| d.join(binary)).find(|p| p.is_file())
 }
 
@@ -59,7 +56,6 @@ mod tests {
         let (dirs, disc) = (vec![t.path().join("players")], t.path().join("disc"));
         std::fs::create_dir_all(&dirs[0]).unwrap();
         std::fs::create_dir_all(disc.join("BDMV")).unwrap();
-        assert!(find(&dirs, VIDEO).is_none());
         assert!(probe(&dirs, &disc).is_none());
         std::fs::write(dirs[0].join("zircon-bluray"), "").unwrap();
         // The player is there but the disc has no index yet.

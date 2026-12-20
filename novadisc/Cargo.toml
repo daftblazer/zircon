@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/protocol", "crates/media", "sdk", "tools/novadisc-maker", "video/ndu-core"]
+members = ["crates/protocol", "crates/media", "sdk", "tools/novadisc-maker"]
 
 [workspace.package]
 edition = "2024"
@@ -10,7 +10,6 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 novadisc-protocol = { path = "crates/protocol" }
 novadisc-media = { path = "crates/media" }
-ndu-core = { path = "video/ndu-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"

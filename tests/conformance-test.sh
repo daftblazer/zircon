@@ -30,7 +30,7 @@ W=$(mktemp -d)
 LOG=$W/play.log
 M=$W/media
 mkdir -p "$M" "$W/data"
-SUPPORTED_ITEMS="D1 D2 D3 D4 D5 R1 R2 R3 R4 R5 R6 R7 R8 R15 G1 G2 G3 G4 G5 G6 G8 P1 P2 P3 P4 P5 P6 P7 P8 P9 C1 C2 C3 C4 C5"
+SUPPORTED_ITEMS="D1 D2 D3 D5 R1 R2 R3 R4 R5 R6 R7 R8 R15 G1 G2 G3 G4 G5 G6 G8 P1 P2 P3 P4 P5 P6 P7 P8 P9 C1 C2 C3 C4 C5"
 declare -A RESULT
 fails=0
 cleanup() {
@@ -79,7 +79,6 @@ item D1 "every valid disc is recognised as a NovaDisc and shows its title" all_v
 mkdir "$W/empty"
 item D2 "an empty folder is not ours" bash -c "'$ND' media check '$W/empty' | grep -q 'not a Zircon medium'"
 item D3 "a memory card is recognised and shows its name" bash -c "'$ND' media check '$KIT/cards/blank' | grep -q 'memory card \"Conformance card (blank)\"'"
-item D4 "a video disc goes to the video player, not the game starter" bash -c "'$ND' media check novadisc/video/test-discs/synthetic | grep -q '^video '"
 cp -r "$KIT/valid/shell-linux" "$W/both" && cp "$KIT/cards/blank/card.toml" "$W/both/card.toml"
 item D5 "a medium with novadisc.toml and card.toml is a game disc" bash -c "'$ND' media check '$W/both' | grep -q '^game '"
 item G4 "both discs of a set are the same game, discs 1 and 2 of 2" bash -c "

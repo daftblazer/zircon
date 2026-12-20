@@ -1330,7 +1330,7 @@ impl Console {
                             })
                             .await;
                             let mut m = m;
-                            m.kind = MediumKind::Video(Ok(header));
+                            m.kind = MediumKind::Video(header);
                             self.probed.insert(m.key.clone(), player);
                             self.cartridges.push(m.clone());
                             self.media_inserted(m).await;
@@ -1785,8 +1785,8 @@ impl Console {
     async fn try_start(&mut self, m: &Medium) -> Result<Option<Game>, String> {
         match &m.kind {
             MediumKind::Game(Ok(manifest)) => self.try_start_game(m, manifest).await,
-            MediumKind::Game(Err(p)) | MediumKind::Video(Err(p)) => Err(p.message()),
-            MediumKind::Video(Ok(h)) => {
+            MediumKind::Game(Err(p)) => Err(p.message()),
+            MediumKind::Video(h) => {
                 let title = Title {
                     id: h.id.clone(),
                     title: h.title.clone(),
@@ -1901,16 +1901,15 @@ impl Console {
         self.launch(m, title, &game_dir, launch).await.map(Some)
     }
 
-    /// A video disc: Zircon's own video player plays `/NDISC` (or an external player for a
-    /// disc it recognises by its files, see [`players`]); its resume state stays on internal
-    /// memory.
+    /// A disc an external player plays, recognised by its files (see [`players`]); its resume
+    /// state stays on internal memory.
     async fn try_start_video(&mut self, m: &Medium, title: Title) -> Result<Game, String> {
         self.wanted = None;
-        let player = match self.probed.get(&m.key) {
-            Some(p) => p.clone(),
-            None => players::find(&self.cfg.players_dirs, players::VIDEO)
-                .ok_or("This console can't play video discs")?,
-        };
+        let player = self
+            .probed
+            .get(&m.key)
+            .ok_or("This console can't play this disc")?
+            .clone();
         self.send(Ui::Log {
             message: format!("Player: {}", player.display()),
         })
@@ -1936,16 +1935,10 @@ impl Console {
             location,
             staging,
         };
-        // A recognised disc plays from its root; a NovaDisc video disc from its `/NDISC`.
-        let dir = if self.probed.contains_key(&m.key) {
-            m.root.clone()
-        } else {
-            m.root.join("NDISC")
-        };
-        self.launch(m, title, &dir, launch).await
+        self.launch(m, title, &m.root, launch).await
     }
 
-    /// Starts `l.program` on `content` (the installed game folder, or a video disc's `/NDISC`).
+    /// Starts `l.program` on `content` (the installed game folder, or a video disc's root).
     async fn launch(
         &mut self,
         m: &Medium,
@@ -3037,7 +3030,7 @@ fn disc_info(m: &Medium) -> Option<InsertedDisc> {
                 wanted: None,
             })
         }
-        MediumKind::Video(Ok(header)) => Some(InsertedDisc {
+        MediumKind::Video(header) => Some(InsertedDisc {
             title: header.title.clone(),
             art: None,
             label: None,

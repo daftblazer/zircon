@@ -1994,7 +1994,7 @@ impl App {
         }
     }
 
-    /// The first-boot and installer screens are always dark with the red accent: they come before
+    /// The first-boot and installer screens are always dark with the white accent: they come before
     /// any choice exists.
     fn fixed_cx(&self, cx: &Cx) -> Cx {
         let fade = cx.look.fade;
