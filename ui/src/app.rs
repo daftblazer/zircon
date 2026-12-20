@@ -1232,6 +1232,10 @@ impl App {
         }
         let now = self.now;
         let mut tasks: Vec<Task<Message>> = Vec::new();
+        if !self.ready_sent && !self.opts.walk && proves_the_system(&ui) {
+            self.ready_sent = true;
+            self.handle.act("ui-ready", "");
+        }
         match ui {
             Ui::InsertScreen { card, disc, look } => {
                 self.ctx.settings.appearance = look.appearance;
@@ -1256,10 +1260,6 @@ impl App {
                     }
                     self.base = Some(Screen::Insert);
                     self.picker_open = false;
-                    if !self.ready_sent && !self.opts.walk {
-                        self.ready_sent = true;
-                        self.handle.act("ui-ready", "");
-                    }
                     let art = self.ctx.disc.as_ref().and_then(|d| d.art.clone());
                     let label = self.ctx.disc.as_ref().and_then(|d| d.label.clone());
                     let backdrop = self.ctx.disc.as_ref().and_then(|d| d.backdrop.clone());
@@ -2306,6 +2306,22 @@ impl App {
     }
 }
 
+/// Whether showing this means a new system works, so the boot check keeps it: the insert screen,
+/// and every screen that can stand in its place for as long as the player or a disc takes (a
+/// question about a drive left unanswered, a long install). Not "Reading" or "Loading", where a
+/// broken system could hang; a game that plays is reported by the console itself.
+fn proves_the_system(ui: &Ui) -> bool {
+    matches!(
+        ui,
+        Ui::InsertScreen { .. }
+            | Ui::FirstBoot { .. }
+            | Ui::UpdateAsk { .. }
+            | Ui::Updating { .. }
+            | Ui::Installing { .. }
+            | Ui::Problem { .. }
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2401,6 +2417,37 @@ mod tests {
             );
         }
         motion::reset();
+    }
+
+    /// A drive's question at start-up stands where the insert screen would: left unanswered, it
+    /// must not make the boot check undo a system update.
+    #[test]
+    fn a_question_at_startup_proves_the_system() {
+        let mut a = app();
+        a.opts.walk = false;
+        let _ = a.apply_ui(Ui::Reading);
+        assert!(!a.ready_sent, "reading a disc proves nothing yet");
+        let _ = a.apply_ui(Ui::UpdateAsk {
+            question: "Allow remote debugging from this key?".into(),
+            details: Vec::new(),
+            warning: String::new(),
+            yes: "Allow".into(),
+            no: "Not now".into(),
+        });
+        assert_eq!(a.displayed(), Screen::Updates);
+        assert!(a.ready_sent);
+
+        let mut a = app();
+        a.opts.walk = false;
+        let _ = a.apply_ui(Ui::Installing {
+            title: "Game".into(),
+            done: 1,
+            total: 100,
+        });
+        assert!(
+            a.ready_sent,
+            "an install can take longer than the check waits"
+        );
     }
 
     #[test]

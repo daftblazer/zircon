@@ -183,8 +183,9 @@ A system package changes the whole OS, so it is decided apart from the trust sto
   set, and restarts when it's staged.
 - **Rolls back when the new system doesn't reach the shell.** The helper records the staged image
   in `/var/lib/zircon/system-update.toml`. On the next boot `zircon-boot-check.service` sees
-  that the new image booted and waits (2 minutes) for the console to report its insert screen was
-  drawn (`/run/zircon/shell-ready`). If it doesn't come, it runs `bootc rollback` and restarts
+  that the new image booted and waits (2 minutes) for the console to report that its insert screen,
+  or a screen in its place (a question about a drive, an install under way), was reached, or that a
+  game plays (`/run/zircon/shell-ready`). If it doesn't come, it runs `bootc rollback` and restarts
   into the previous image. Either way the console says so on the insert screen once
   (`/run/zircon/system-update-result`).
 - **The bootloader falls back when the new system never gets that far** (a kernel that doesn't
