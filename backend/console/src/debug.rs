@@ -22,7 +22,7 @@ pub struct DebugSetup {
     pub request: Vec<String>,
     /// The folder the key request goes in (`/run/zircon`).
     pub run_dir: PathBuf,
-    /// A file that exists while debug mode is on.
+    /// The file that holds the allowed key, there only while debug mode is on.
     pub marker: PathBuf,
     /// Who a person logs in as.
     pub user: String,
@@ -31,6 +31,14 @@ pub struct DebugSetup {
 impl DebugSetup {
     pub fn is_on(&self) -> bool {
         self.marker.exists()
+    }
+
+    /// Whether debug mode is on for this very key (its comment is only a label).
+    pub fn allows(&self, key: &DebugKey) -> bool {
+        std::fs::read_to_string(&self.marker)
+            .ok()
+            .and_then(|t| validate_key(&t).ok())
+            .is_some_and(|k| k.kind == key.kind && k.base64 == key.base64)
     }
 }
 
@@ -258,6 +266,27 @@ mod tests {
         assert_eq!(k.line(), ED);
         assert!(k.fingerprint().starts_with("SHA256:"));
         assert_eq!(k.fingerprint().len(), 7 + 43);
+    }
+
+    #[test]
+    fn only_the_allowed_key_is_already_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let setup = DebugSetup {
+            request: Vec::new(),
+            run_dir: dir.path().into(),
+            marker: dir.path().join("keys"),
+            user: "zircon".into(),
+        };
+        let key = validate_key(ED).unwrap();
+        assert!(!setup.allows(&key), "debug mode is off");
+        std::fs::write(&setup.marker, format!("{ED}\n")).unwrap();
+        assert!(setup.allows(&key));
+        let renamed = validate_key(&ED.replace("player@laptop", "other")).unwrap();
+        assert!(setup.allows(&renamed), "the comment is only a label");
+        let other = validate_key(&ED.replace("IOMq", "IOMr")).unwrap();
+        assert!(!setup.allows(&other));
+        std::fs::write(&setup.marker, "").unwrap();
+        assert!(!setup.allows(&key), "a file without a key allows none");
     }
 
     #[test]

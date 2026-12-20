@@ -278,7 +278,8 @@ on.
   `ecdsa-sha2-nistp256/384/521` or `ssh-rsa` of 2048 bits or more; no options such as `command=`,
   no second key, no certificates or `sk-` keys) in its root. The console shows "Allow remote
   debugging from this key?" with the key's fingerprint and comment, once per insertion (pad A or
-  B), then the update PIN when one is set ("The update PIN"). A file that isn't a plain key says so and asks nothing.
+  B), then the update PIN when one is set ("The update PIN"). A file that isn't a plain key says so and asks nothing;
+  the key that is already allowed isn't asked about again.
 - **Doing:** the console writes the key to `/run/zircon/debug-key.pub` and starts
   `zircon-debug@enable.service` (polkit lets the console user start that one unit and
   `zircon-debug@disable.service`, nothing else). The root helper `zircon debug enable` checks

@@ -44,6 +44,8 @@ impl Console {
             match f {
                 // Asking about what is already so would only be noise.
                 Ok(FileAsk::Source(url)) if url == self.update_source => {}
+                Ok(FileAsk::Debug(key))
+                    if self.cfg.debug.as_ref().is_some_and(|d| d.allows(&key)) => {}
                 Ok(a) => asks.push(a),
                 Err(e) => self.send(Ui::Info { message: e }).await,
             }

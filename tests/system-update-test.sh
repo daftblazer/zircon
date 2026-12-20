@@ -285,8 +285,8 @@ printf 'root:x:0:\n' >"$W/group"
 printf 'systemd-journal:x:190:\n' >"$W/lib-group"
 printf '#!/bin/sh\necho "$*" >> "%s/systemctl.log"\n' "$W" >"$W/fake-systemctl"
 chmod +x "$W/fake-systemctl"
-# The marker is what the console reads to know it's on: the helper's drop-in.
-EXTRA=(--debug-request "$W/debug-request" --debug-marker "$W/sshd.d/10-zircon-debug.conf")
+# The marker is what the console reads to know it's on, and for which key: the keys file.
+EXTRA=(--debug-request "$W/debug-request" --debug-marker "$W/debug_authorized_keys")
 KEYLINE="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKsiVGZvDkCKDDkDt1X8lWuS5 test@console"
 mkdir -p "$W/media/keystick"
 echo "$KEYLINE" >"$W/media/keystick/zircon-debug.pub"
@@ -310,6 +310,20 @@ check "the user may read the journal" grep -qx "systemd-journal:x:190:zircon" "$
 say settings
 check "the user may become root" grep -q "NOPASSWD" "$W/sudoers-zircon-debug"
 check "Settings shows it on" wait_for "remote debugging: on"
+rm -rf "$W/media/keystick2"
+sleep 0.5
+mkdir -p "$W/media/keystick5"
+echo "$KEYLINE" >"$W/media/keystick5/zircon-debug.pub"
+sleep 2
+check "a key that is already allowed isn't asked about" bash -c "[ \$(grep -c 'UPDATE QUESTION: Allow remote debugging' '$LOG') = 2 ]"
+rm -rf "$W/media/keystick5"
+sleep 0.5
+mkdir -p "$W/media/keystick6"
+echo "${KEYLINE/IOMq/IOMr}" >"$W/media/keystick6/zircon-debug.pub"
+check "another key is" wait_for "UPDATE QUESTION: Allow remote debugging from this key\?" 3
+say no
+sleep 0.5
+check "no: the first key stays the allowed one" grep -qx "$KEYLINE" "$W/debug_authorized_keys"
 say debug-off
 check "switching it off" wait_for "info: Remote debugging is off"
 check "the key is gone" [ ! -e "$W/debug_authorized_keys" ]
