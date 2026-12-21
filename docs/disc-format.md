@@ -274,3 +274,40 @@ sticks and SD cards are exFAT (any PC can prepare them); optical discs are UDF 2
 M-DISC. There is no file list or hash on a disc: Blu-ray's error correction reports damage as read
 errors, and the disc kit checks the copy when the disc is built (`extras/SHA256SUMS` for a manual
 check).
+
+## Proposal: settings that stay on the machine
+
+**Not part of the format yet.** Nothing reads or checks this; the sections above are the format.
+
+A memory card moves between machines, and some settings should not: the resolution, frame rate and
+upscaling chosen on a living-room PC are wrong on a handheld. Today they travel with the save,
+because everything a game writes does. The disc could name the exceptions:
+
+```toml
+device = ["home/.config/some-game/graphics.ini"]
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `device` | no | Files that belong to the machine, at most 64. Each starts with `home/` (the game's home folder; for Windows programs `C:\users\player`) or `game/`, then a relative path to one file: no folders, no wildcards. |
+
+- **Everything not listed goes to the card**, as now. A list that misses a file costs a wrong
+  graphics setting, never progress. A list of what to save would fail the other way round, so it
+  stays out: the format has no `saves` field.
+- **Each machine keeps one copy per game**, whichever card is in: the screen and the graphics chip
+  are the same whoever plays, and a new card starts with the settings the machine already has. It
+  lies next to the installed game's other local files, is put in place before the game starts and
+  taken back when the game ends, and is never written to a card or to `history/`.
+- **First start on a machine**: there is no copy, so the game starts with its defaults. If the card
+  still holds the file from before the disc listed it, that one is used once.
+- **Restoring an old save** leaves the machine's settings alone.
+- **Losing them is harmless**: they are deleted with the installed game, and the game makes new ones.
+- **For the person building the disc**: list a file only when it holds nothing but display and
+  performance settings. A file that also holds progress, or choices that belong to the player
+  (language, controls, volume), is not listed. Settings inside a save file can't be split out, and
+  neither can the Windows registry, which stays with the save.
+- Unknown keys are ignored, so a player that doesn't know `device` treats such a disc as today and
+  `novadisc = 1` stays.
+
+What it would touch: the manifest reader and `novadisc-maker check` (path rules, and a test disc
+with a bad path), the save copy at the start and end of a game, and "What goes to the card" above.
