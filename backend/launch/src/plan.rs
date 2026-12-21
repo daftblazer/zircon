@@ -69,6 +69,7 @@ pub fn describe(l: &Launch) -> String {
         Platform::LinuxX86_64 => "Linux x86_64",
         Platform::WindowsX86_64 => "Windows x86_64",
         Platform::LinuxAarch64 => "Linux aarch64",
+        Platform::LinuxRiscv64 => "Linux riscv64",
     }
     .to_string()
 }
@@ -82,7 +83,7 @@ pub fn choose(manifest: &GameManifest) -> Result<Plan, NothingRuns> {
     let order = entries.clone().filter(|(_, l)| native(l));
     let order = order.chain(entries.filter(|(_, l)| !native(l)));
     for (index, l) in order {
-        if l.platform != Platform::LinuxAarch64 {
+        if !l.platform.is_reserved() {
             return Ok(Plan {
                 program: Program::from_launch(l),
                 platform: l.platform,
@@ -109,6 +110,7 @@ mod tests {
     const LINUX: &str = "[[launch]]\nplatform = \"linux-x86_64\"\nexec = \"g\"\nprotocol = 0\n";
     const WINDOWS: &str = "[[launch]]\nplatform = \"windows-x86_64\"\nexec = \"g.exe\"\n";
     const AARCH64: &str = "[[launch]]\nplatform = \"linux-aarch64\"\nexec = \"g\"\n";
+    const RISCV64: &str = "[[launch]]\nplatform = \"linux-riscv64\"\nexec = \"g\"\n";
 
     #[test]
     fn takes_its_own_platform_first_then_manifest_order() {
@@ -135,6 +137,17 @@ mod tests {
         assert_eq!(
             err.to_string(),
             "This console can't run this disc. It offers: Linux aarch64"
+        );
+    }
+
+    #[test]
+    fn skips_riscv64_like_aarch64() {
+        let p = choose(&manifest(&format!("{RISCV64}{AARCH64}{LINUX}"))).unwrap();
+        assert_eq!(p.index, 2);
+        let err = choose(&manifest(&format!("{AARCH64}{RISCV64}"))).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "This console can't run this disc. It offers: Linux aarch64, Linux riscv64"
         );
     }
 }

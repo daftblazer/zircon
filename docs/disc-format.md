@@ -82,7 +82,7 @@ A manifest Zircon can't use gets one clear message on screen, never a crash or a
 
 | Field | Required | Rules |
 | --- | --- | --- |
-| `platform` | yes | `linux-x86_64` or `windows-x86_64` (32-bit programs included). `linux-aarch64` is reserved: valid, but Zircon never runs it. |
+| `platform` | yes | `linux-x86_64` or `windows-x86_64` (32-bit programs included). `linux-aarch64` and `linux-riscv64` are reserved: valid, but Zircon never runs them (builds for players on other hardware, so one disc can carry them all next to the same game data). |
 | `exec` | yes | The program, relative to `game/`; must exist inside `game/`. |
 | `args` | no | List of arguments (at most 64, each at most 4096 bytes). Protocol games get the protocol's arguments after these. |
 | `registry` | `windows-*` only | A `.reg` file in `game/` to import before starting (below). |

@@ -23,6 +23,9 @@ pub enum Platform {
     /// Reserved: valid in a manifest, but no player is required to run it.
     #[serde(rename = "linux-aarch64")]
     LinuxAarch64,
+    /// Reserved: valid in a manifest, but no player is required to run it.
+    #[serde(rename = "linux-riscv64")]
+    LinuxRiscv64,
 }
 
 impl Platform {
@@ -31,11 +34,17 @@ impl Platform {
             Platform::LinuxX86_64 => "linux-x86_64",
             Platform::WindowsX86_64 => "windows-x86_64",
             Platform::LinuxAarch64 => "linux-aarch64",
+            Platform::LinuxRiscv64 => "linux-riscv64",
         }
     }
 
     pub fn is_linux(self) -> bool {
-        matches!(self, Platform::LinuxX86_64 | Platform::LinuxAarch64)
+        matches!(self, Platform::LinuxX86_64 | Platform::LinuxAarch64 | Platform::LinuxRiscv64)
+    }
+
+    /// Reserved platforms: valid on a disc (for players on other hardware), never required.
+    pub fn is_reserved(self) -> bool {
+        matches!(self, Platform::LinuxAarch64 | Platform::LinuxRiscv64)
     }
 }
 
@@ -627,7 +636,7 @@ pub fn png_size(path: &Path) -> Option<(u32, u32)> {
 
 /// Why a raw `[[launch]]` entry is skipped: a `platform` or `protocol` value this code doesn't know. Wrong types are left for the typed parse to refuse.
 fn unknown_launch_value(entry: &toml::Value) -> Option<String> {
-    const PLATFORMS: [&str; 3] = ["linux-x86_64", "windows-x86_64", "linux-aarch64"];
+    const PLATFORMS: [&str; 4] = ["linux-x86_64", "windows-x86_64", "linux-aarch64", "linux-riscv64"];
     let platform = entry.get("platform").and_then(|v| v.as_str())?;
     if !PLATFORMS.contains(&platform) {
         return Some(format!("platform \"{platform}\""));
@@ -771,12 +780,12 @@ disc = 1
 path = "parts/linux"
 size = 3
 disc = 1
-platforms = ["linux-x86_64", "linux-riscv64"]
+platforms = ["linux-x86_64", "linux-ppc64le"]
 [[part]]
 path = "parts/future"
 size = 3
 disc = 1
-platforms = ["linux-riscv64"]
+platforms = ["linux-ppc64le"]
 [[part]]
 path = "parts/windows.squashfs"
 size = 9

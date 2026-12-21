@@ -46,7 +46,7 @@ when a card was in the last time the console ran, the game waits up to 15 s for 
 
 Zircon runs the entries of the platforms it has (`backend/launch/src/plan.rs`): an entry for its
 own platform first (`linux-x86_64`, run directly on the host), then `windows-x86_64` (in Zircon's
-own Wine); each group in manifest order. `linux-aarch64` never runs here. When no entry can run, the
+own Wine); each group in manifest order. `linux-aarch64` and `linux-riscv64` never run here. When no entry can run, the
 screen says what the disc offers ("This console can't run this disc. It offers: Linux aarch64").
 
 The working directory is the folder holding the program, inside the installed game folder.
