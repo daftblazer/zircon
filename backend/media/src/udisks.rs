@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -30,6 +31,12 @@ const PARTITION_TABLE: &str = "org.freedesktop.UDisks2.PartitionTable";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const MOUNT_ATTEMPTS: u32 = 3;
+/// How often a drive that is still busy (a picture being read off the disc) is asked to eject.
+const EJECT_ATTEMPTS: u32 = 6;
+
+/// Set once this program watches the machine's real drives. Tests (stand-in folders, loop
+/// devices only) never set it, so they can't open a drive of the machine they run on.
+static REAL_DRIVES: AtomicBool = AtomicBool::new(false);
 
 type Props = HashMap<String, OwnedValue>;
 type Ifaces = HashMap<String, Props>;
@@ -120,6 +127,7 @@ pub async fn spawn() -> zbus::Result<mpsc::Receiver<MediaEvent>> {
         usb: HashMap::new(),
         tx,
     };
+    REAL_DRIVES.store(!w.loop_only, Ordering::Relaxed);
     tokio::spawn(async move {
         let paths: Vec<String> = w.objects.keys().cloned().collect();
         for p in paths {
@@ -613,6 +621,96 @@ async fn unmount(conn: &Connection, key: &str) {
         .await;
 }
 
+/// The optical drives to eject, each with its block devices: those with a disc in, or all of them
+/// when none reports one (a slot-loading drive can hold a disc it doesn't recognise, and may have
+/// no button of its own).
+fn eject_targets(objects: &HashMap<String, Ifaces>) -> Vec<(String, Vec<String>)> {
+    let drives = |loaded: bool| -> Vec<&String> {
+        let mut found: Vec<&String> = objects
+            .iter()
+            .filter(|(_, i)| {
+                i.get(DRIVE)
+                    .is_some_and(|d| is_optical(d) && (!loaded || has_disc(d)))
+            })
+            .map(|(path, _)| path)
+            .collect();
+        found.sort();
+        found
+    };
+    let mut chosen = drives(true);
+    if chosen.is_empty() {
+        chosen = drives(false);
+    }
+    chosen
+        .into_iter()
+        .map(|drive| {
+            let blocks = objects
+                .iter()
+                .filter(|(_, i)| {
+                    i.get(BLOCK)
+                        .and_then(|b| prop::<zbus::zvariant::ObjectPath>(b, "Drive"))
+                        .is_some_and(|d| d.as_str() == drive)
+                })
+                .map(|(path, _)| path.clone())
+                .collect();
+            (drive.clone(), blocks)
+        })
+        .collect()
+}
+
+/// Ejects the disc (see [`eject_targets`]). `Ok(false)`: there is no disc drive.
+pub async fn eject_discs() -> Result<bool, String> {
+    if !REAL_DRIVES.load(Ordering::Relaxed) {
+        return Ok(false);
+    }
+    let conn = Connection::system()
+        .await
+        .map_err(|e| format!("no system bus: {e}"))?;
+    let reply = conn
+        .call_method(
+            Some(DEST),
+            ROOT,
+            Some(OBJECT_MANAGER),
+            "GetManagedObjects",
+            &(),
+        )
+        .await
+        .map_err(|e| format!("couldn't list the drives: {e}"))?;
+    let objects: Objects = reply
+        .body()
+        .deserialize()
+        .map_err(|e| format!("couldn't list the drives: {e}"))?;
+    let objects = objects
+        .into_iter()
+        .map(|(p, i)| (p.to_string(), i))
+        .collect();
+    let targets = eject_targets(&objects);
+    for (drive, blocks) in &targets {
+        let mut attempt = 1;
+        loop {
+            for b in blocks {
+                unmount(&conn, b).await;
+            }
+            let done = conn
+                .call_method(
+                    Some(DEST),
+                    drive.as_str(),
+                    Some(DRIVE),
+                    "Eject",
+                    &(call_opts(vec![]),),
+                )
+                .await;
+            match done {
+                Ok(_) => break,
+                Err(e) if attempt == EJECT_ATTEMPTS => return Err(e.to_string()),
+                Err(_) => attempt += 1,
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+    Ok(!targets.is_empty())
+}
+
 /// Formats the filesystem at udisks object `key` as an empty memory card: btrfs owned by the
 /// current user, `card.toml` (format 1) and `saves/` open to everyone. Erases it. Mounts it and
 /// returns where. Works as a user through udisks2's own authorisation (no root, no helper).
@@ -879,6 +977,36 @@ mod tests {
             ("sdd".into(), blk(sys, 0x830, true, false, None)),
         ]);
         assert!(usb_drives(&objects, &[0x822]).is_empty());
+    }
+
+    #[test]
+    fn eject_takes_the_loaded_drive_or_every_disc_drive() {
+        const EMPTY: &str = "/org/freedesktop/UDisks2/drives/empty";
+        const LOADED: &str = "/org/freedesktop/UDisks2/drives/loaded";
+        const STICK: &str = "/org/freedesktop/UDisks2/drives/stick";
+        let with = |optical, media: bool| {
+            let mut d = drive("usb", optical, 0);
+            d.get_mut(DRIVE)
+                .unwrap()
+                .insert("MediaAvailable".into(), val(media));
+            d
+        };
+        let mut objects: HashMap<String, Ifaces> = HashMap::from([
+            (EMPTY.into(), with(true, false)),
+            (LOADED.into(), with(true, true)),
+            (STICK.into(), with(false, true)),
+            ("sr0".into(), blk(EMPTY, 0x0b00, false, false, None)),
+            ("sr1".into(), blk(LOADED, 0x0b01, false, false, None)),
+            ("sda".into(), blk(STICK, 0x0800, false, false, None)),
+        ]);
+        assert_eq!(
+            eject_targets(&objects),
+            [(LOADED.to_string(), vec!["sr1".to_string()])]
+        );
+        // A disc the drive doesn't recognise: every disc drive opens, never a USB stick.
+        objects.insert(LOADED.into(), with(true, false));
+        let drives: Vec<String> = eject_targets(&objects).into_iter().map(|t| t.0).collect();
+        assert_eq!(drives, [EMPTY, LOADED]);
     }
 
     #[test]

@@ -142,7 +142,7 @@ pub async fn play(a: PlayArgs) -> Result<bool> {
     });
 
     println!(
-        "commands: menu, resume, reset, quit, internal, card <n>, card cancel, \
+        "commands: menu, resume, reset, quit, eject, internal, card <n>, card cancel, \
          updates <auto|ask|off>, yes, no, pin NNNN, pin-cancel, pin-set, pin-change, pin-off, saves, format <drive>, restore <place> <id> <entry>, \
          sleep, poweroff, exit"
     );
@@ -155,6 +155,7 @@ pub async fn play(a: PlayArgs) -> Result<bool> {
             "reset" => Input::Reset,
             "quit" => Input::Quit,
             "not-now" => Input::NotNow,
+            "eject" => Input::EjectDisc,
             "internal" => Input::SaveToInternal,
             "saves" => Input::OpenSaveManager,
             "settings" => Input::OpenSettings,

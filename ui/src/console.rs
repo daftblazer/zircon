@@ -200,7 +200,7 @@ impl Handle {
 
 /// The console's `Input` for an action name (`menu` `resume` `reset` `quit` `internal` `saves`
 /// `settings` `card` (arg: index or "cancel") `copy`/`move`/`delete`/`restore` (arg: JSON)
-/// `language` `appearance` `accent` `startup-disc` `play-disc` `not-now` `display` `display-apply` (arg: JSON
+/// `language` `appearance` `accent` `startup-disc` `play-disc` `not-now` `eject-disc` `display` `display-apply` (arg: JSON
 /// {width, height, hz, vrr}; no size = Automatic) `display-keep` `display-revert` `sound`
 /// `volume` `channels` `speaker-test` (arg: start or stop) `updates` ...).
 pub fn input_for(name: &str, arg: &str) -> Option<Input> {
@@ -254,6 +254,7 @@ pub fn input_for(name: &str, arg: &str) -> Option<Input> {
         "startup-disc" => Input::SetStartupDisc(arg_s()),
         "play-disc" => Input::PlayDisc,
         "not-now" => Input::NotNow,
+        "eject-disc" => Input::EjectDisc,
         "language" => Input::SetLanguage(arg_s()),
         "time-zone" => Input::SetTimezone(arg_s()),
         "first-boot-done" => Input::FirstBootDone,
@@ -309,6 +310,7 @@ mod tests {
         assert_eq!(input_for("card", "2"), Some(Input::ChooseCard(Some(2))));
         assert_eq!(input_for("card", "cancel"), Some(Input::ChooseCard(None)));
         assert_eq!(input_for("volume", "35"), Some(Input::SetVolume(35)));
+        assert_eq!(input_for("eject-disc", ""), Some(Input::EjectDisc));
         assert_eq!(input_for("nope", ""), None);
     }
 

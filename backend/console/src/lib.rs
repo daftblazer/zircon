@@ -513,6 +513,8 @@ pub enum Input {
     /// The home screen's B while it asks for the next disc of a set: not now. What is installed
     /// of it stays.
     NotNow,
+    /// The home screen's menu > Eject disc.
+    EjectDisc,
     /// The UI drew its first insert screen: a new system has proved itself.
     UiReady,
     /// The system is about to sleep or shut down ([`power::watch`]): pause or stop the game,
@@ -698,6 +700,8 @@ enum Ev {
 
 /// How long formatting a drive may take.
 const FORMAT_TIMEOUT: Duration = Duration::from_secs(180);
+/// A drive that hasn't given its disc back by then won't.
+const EJECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often the install is looked at (for the progress and the start).
 const INSTALL_TICK: Duration = Duration::from_millis(200);
@@ -2205,6 +2209,7 @@ impl Console {
             }
             Input::PlayDisc => return self.play_disc().await,
             Input::NotNow => return self.not_now().await,
+            Input::EjectDisc => return self.eject_disc().await,
             Input::DeleteInstall(id) => return self.delete_install(&id).await,
             Input::UiReady => {
                 // Also arrives while a game is starting (a disc that plays at startup).
@@ -2330,6 +2335,7 @@ impl Console {
             | Input::SetStartupDisc(_)
             | Input::PlayDisc
             | Input::NotNow
+            | Input::EjectDisc
             | Input::SetLanguage(_)
             | Input::SetTimezone(_)
             | Input::SetDisplayMode { .. }
@@ -3212,6 +3218,29 @@ impl Console {
             backdrop: a.backdrop,
             wanted: Some([w.number, w.total]),
         })
+    }
+
+    /// Asks the drive for its disc. The home screen changes when the disc is gone, as when it is
+    /// taken out by hand. A game that is starting or running keeps its disc.
+    async fn eject_disc(&mut self) {
+        if self.game.is_some() {
+            return;
+        }
+        let done = tokio::time::timeout(EJECT_TIMEOUT, zircon_media::udisks::eject_discs())
+            .await
+            .unwrap_or_else(|_| Err("the drive didn't answer".into()));
+        let message = match done {
+            Ok(true) => return,
+            Ok(false) => "There is no disc drive to eject".into(),
+            Err(e) => {
+                self.send(Ui::Log {
+                    message: format!("Eject failed: {e}"),
+                })
+                .await;
+                "The disc couldn't be ejected".into()
+            }
+        };
+        self.send(Ui::Info { message }).await;
     }
 
     /// The home screen's B while it asks for a disc.

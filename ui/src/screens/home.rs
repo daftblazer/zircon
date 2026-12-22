@@ -25,10 +25,13 @@ fn ms_since(now: Instant, at: Instant) -> f32 {
 /// the drive (it quit, or Settings says to wait at start-up), shows its label and title: A plays
 /// it, and the disc spins up and drops into its slot (the loading screen carries on from there).
 /// A game on several discs that still needs one has its title here too, with the disc to insert.
-/// Start opens the Start menu (Settings, Save manager, Controllers, Restart / Power off, or Exit
-/// outside the appliance).
+/// Start opens the Start menu (Settings, Save manager, Controllers, Eject disc, Restart / Power
+/// off, or Exit outside the appliance).
 /// Frames left that draw the closed Start menu invisibly (see `Insert::view`).
 static WARM_FRAMES: AtomicU32 = AtomicU32::new(3);
+
+/// The Start menu's rows above its bottom buttons.
+const ROWS: usize = 4;
 
 /// How far the disc's pane rises while it arrives, in units.
 const ARRIVE_RISE: f32 = 36.0;
@@ -43,7 +46,7 @@ pub struct Insert {
     /// The last disc that was in the drive.
     seen: RefCell<Option<Seen>>,
     pub menu_open: bool,
-    /// The Start menu's focus: 0..2 the three rows, 3 and 4 the bottom buttons.
+    /// The Start menu's focus: the rows (`ROWS` of them), then the bottom buttons.
     pub current: usize,
     /// The focus the menu had when it closed (it is drawn so while it leaves).
     exit_focus: usize,
@@ -114,6 +117,13 @@ impl Insert {
                 } else {
                     format!("{pads} connected")
                 },
+            },
+            // Always there: a drive can hold a disc it doesn't recognise, and have no button.
+            Entry {
+                label: "Eject disc",
+                icon: "quit",
+                act: "eject-disc",
+                detail: String::new(),
             },
         ]
     }
@@ -227,33 +237,33 @@ impl Insert {
         let bottoms = Self::bottoms(c).len();
         match action {
             "up" => {
-                self.current = if self.current >= 3 {
-                    2
+                self.current = if self.current >= ROWS {
+                    ROWS - 1
                 } else if self.current == 0 {
-                    3
+                    ROWS
                 } else {
                     self.current - 1
                 }
             }
             "down" => {
-                self.current = if self.current == 2 {
-                    3
-                } else if self.current >= 3 {
+                self.current = if self.current == ROWS - 1 {
+                    ROWS
+                } else if self.current >= ROWS {
                     0
                 } else {
                     self.current + 1
                 }
             }
             "left" | "right" => {
-                if self.current >= 3 && bottoms == 2 {
-                    self.current = if self.current == 3 { 4 } else { 3 };
+                if self.current >= ROWS && bottoms == 2 {
+                    self.current = if self.current == ROWS { ROWS + 1 } else { ROWS };
                 }
             }
             "accept" => {
-                let e = if self.current < 3 {
+                let e = if self.current < ROWS {
                     Self::rows(c).into_iter().nth(self.current)
                 } else {
-                    Self::bottoms(c).into_iter().nth(self.current - 3)
+                    Self::bottoms(c).into_iter().nth(self.current - ROWS)
                 };
                 if let Some(e) = e {
                     if e.act != "restart" && e.act != "poweroff" {
@@ -472,7 +482,7 @@ impl Insert {
         } else {
             self.exit_focus
         };
-        let list = if focus < 3 {
+        let list = if focus < ROWS {
             let st = ListState::keyed(cx, "start-menu", focus, true);
             menu_list(cx, &rows, &st, inner)
         } else {
@@ -483,7 +493,7 @@ impl Insert {
         let bw = (inner - (n - 1.0) * gap) / n;
         let mut brow = row![].spacing(gap);
         for (i, e) in bottoms.iter().enumerate() {
-            let lit = focus == 3 + i;
+            let lit = focus == ROWS + i;
             brow = brow.push(button(cx, bw, e.label, lit));
         }
         let head_h = 110.0 * u;

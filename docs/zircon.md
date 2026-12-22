@@ -360,8 +360,9 @@ Settings (`console.toml`, `language`), and the time zones are under Settings > S
 The shell has one built-in look (`ui-design.md`; how it is built is in `themes.md`), dark or light
 with a choice of accent colour. The home screen shows one glowing icon with a short label ("Insert
 a disc", or the title of the disc that is in), the memory card's status and the clock. Start (Menu
-or Tab on a keyboard) opens the menu: Settings, Save manager, Controllers and Restart / Power off
-(Exit outside the appliance).
+or Tab on a keyboard) opens the menu: Settings, Save manager, Controllers, Eject disc and Restart / Power off
+(Exit outside the appliance). Eject disc is always there: with no disc reported it still tells every
+disc drive to eject, for a slot-loading drive without a button that holds a disc it can't read.
 
 | Settings | What is in it |
 | --- | --- |
