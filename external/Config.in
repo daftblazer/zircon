@@ -1,0 +1,1 @@
+source "$BR2_EXTERNAL_SHARD_PATH/package/shard-init/Config.in"

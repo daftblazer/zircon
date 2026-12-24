@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Shard on the Retroid Pocket 6: mainline's device tree plus the panel, which mainline 7.4 leaves out.
+ * Panel wiring from ROCKNIX / ArmadaOS (qcs8550-retroidpocket-rp6.dts).
+ */
+#include "qcom/qcs8550-retroidpocket-rp6.dts"
+
+&mdss_dsi0 {
+	vdda-supply = <&vreg_l3e_1p2>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "vtdr6130,rp6";
+		reg = <0>;
+
+		pinctrl-0 = <&dsi_p_rst_active>, <&dsi_p_te_active>;
+		pinctrl-1 = <&dsi_p_rst_suspend>, <&dsi_p_te_suspend>;
+		pinctrl-names = "default", "sleep";
+
+		vddio-supply = <&vdd_disp_1v8>;
+		avdd-supply = <&vdd_disp_2v8>;
+		reset-gpios = <&tlmm 133 GPIO_ACTIVE_LOW>;
+		backlight = <&backlight>;
+		rotation = <270>;
+
+		port {
+			panel0_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	remote-endpoint = <&panel0_in>;
+	data-lanes = <0 1 2 3>;
+};
+
+&mdss_dsi0_phy {
+	vdds-supply = <&vreg_l1e_0p88>;
+	status = "okay";
+};
+
+/* The internal storage stays out of reach until Shard is meant to live there. The kernel has no driver for it either. */
+&ufs_mem_hc { status = "disabled"; };
+&ufs_mem_phy { status = "disabled"; };
+
+/* Not used yet; each one needs firmware or a driver that comes in a later stage. */
+&gpu { status = "disabled"; };
+&iris { status = "disabled"; };
+&mdss_dp0 { status = "disabled"; };
+&mdss_dsi1_phy { status = "disabled"; };
+&pcie0 { status = "disabled"; };
+&pcie0_phy { status = "disabled"; };
+&remoteproc_adsp { status = "disabled"; };
+&remoteproc_cdsp { status = "disabled"; };
+&uart7 { status = "disabled"; };
+&uart14 { status = "disabled"; };

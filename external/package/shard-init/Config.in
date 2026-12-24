@@ -1,0 +1,6 @@
+config BR2_PACKAGE_SHARD_INIT
+	bool "shard-init"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	help
+	  Shard's PID 1.
