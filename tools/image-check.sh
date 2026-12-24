@@ -13,6 +13,7 @@ off() { [ -s "$config" ] && ! grep -q "^CONFIG_$1=" "$config"; }
 export MTOOLS_SKIP_CHECK=1
 
 check "image exists" test -s "$img"
+[ $fail = 0 ] || { echo "image-check: 0 passed, 1 failed, everything else not run"; exit 1; }
 sfdisk -d "$img" > "$tmp/table" 2>/dev/null
 start() { sed -n "s/.*start= *\([0-9]*\),.*name=\"$1\".*/\1/p" "$tmp/table"; }
 check "partition table is GPT" grep -q '^label: gpt' "$tmp/table"
