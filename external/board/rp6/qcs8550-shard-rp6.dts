@@ -213,12 +213,58 @@
 	};
 };
 
+/* Buttons, sticks and triggers; the D-pad sits on top on this one, which turns the left stick around. Wiring from ArmadaOS. */
+&uart15 {
+	status = "okay";
+
+	gamepad {
+		compatible = "gamepad,rsinput";
+		gamepad-name = "Retroid Pocket 6 Gamepad";
+		gamepad-bus = <0x0003>;
+		gamepad-vid = <0x2020>;
+		gamepad-pid = <0x3001>;
+		gamepad-rev = <0x0001>;
+		axis-range = <1024>;
+		invert-x;
+		invert-y;
+		vdd-supply = <&vdd_mcu_3v3>;
+		enable-gpios = <&tlmm 12 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&mcu_en_active>;
+		pinctrl-names = "default";
+	};
+};
+
+&{/gpio-keys} {
+	pinctrl-0 = <&volume_up_n>, <&paddle_keys_default>;
+
+	key-paddle-left {
+		label = "Rear button, left";
+		debounce-interval = <15>;
+		gpios = <&tlmm 57 GPIO_ACTIVE_LOW>;
+		linux,code = <BTN_Z>;
+	};
+
+	key-paddle-right {
+		label = "Rear button, right";
+		debounce-interval = <15>;
+		gpios = <&tlmm 58 GPIO_ACTIVE_LOW>;
+		linux,code = <BTN_C>;
+	};
+};
+
+&tlmm {
+	paddle_keys_default: paddle-keys-default-state {
+		pins = "gpio57", "gpio58";
+		function = "gpio";
+		bias-pull-up;
+	};
+};
+
 /* The internal storage stays out of reach until Shard is meant to live there. The kernel has no driver for it either. */
 &ufs_mem_hc { status = "disabled"; };
 &ufs_mem_phy { status = "disabled"; };
 
 /* Not used yet; each one needs firmware or a driver that comes in a later stage. */
-&gpu { status = "disabled"; };
 &iris { status = "disabled"; };
 &mdss_dp0 { status = "disabled"; };
 &mdss_dsi1_phy { status = "disabled"; };

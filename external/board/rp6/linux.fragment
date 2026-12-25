@@ -92,6 +92,10 @@ CONFIG_LEDS_QCOM_LPG=y
 # --- Buttons, temperature, fan, clock ---
 CONFIG_INPUT_EVDEV=y
 CONFIG_KEYBOARD_GPIO=y
+# The buttons, sticks and triggers: a microcontroller on a serial port
+CONFIG_SERIAL_DEV_BUS=y
+CONFIG_INPUT_JOYSTICK=y
+CONFIG_JOYSTICK_RSINPUT=y
 CONFIG_INPUT_PM8941_PWRKEY=y
 CONFIG_POWER_RESET_QCOM_PON=y
 CONFIG_THERMAL=y

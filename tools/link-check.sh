@@ -22,4 +22,6 @@ printf 'put 644 1000 %s/half\nonly this' "$t" > "$t/b"; sleep 7
 check "goes on after half a request" "$($rp6 run 'echo still here')" "still here"
 check "half a file is not left as a whole one" "$(ls "$t/half" 2>/dev/null)" ""
 check "unknown request" "$($rp6 reboot 2>&1; $rp6 run true; echo $?)" $'ok\n0'
+check "hands the screen over" "$($rp6 screen off 2>&1; $rp6 screen on 2>&1)" $'ok\nok'
+check "refuses a screen that is neither" "$($rp6 screen maybe 2>&1)" "rp6: error not understood: screen maybe"
 echo "link-check: $pass passed, $fail failed, 0 skipped"; [ $fail = 0 ]

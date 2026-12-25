@@ -6,6 +6,7 @@
 //!   put MODE LEN PATH    + LEN bytes           -> ok
 //!   kexec                -> ok, then the kernel in /tmp/Image with /tmp/initrd starts, command line from /tmp/cmdline
 //!   guard                -> ok; the same files, but they start when this kernel crashes (needs crashkernel= at the start)
+//!   screen on|off        -> ok; off: Shard's picture leaves the screen to another program
 //!   reboot [REASON]      -> ok, then restarts; REASON "bootloader" opens the loader's menu and fastboot
 //!   off, stall           -> ok, then switches off, or looks like a main loop that stands still
 //! Anything that fails answers: error TEXT
@@ -32,6 +33,8 @@ pub enum Wish {
     Reboot(Option<String>),
     Kexec,
     Stall,
+    /// The screen to Shard's own picture (true), or free for another program.
+    Screen(bool),
 }
 
 static WISH: Mutex<Option<Wish>> = Mutex::new(None);
@@ -256,6 +259,7 @@ fn request(p: &mut Port, line: &str) -> Result<String, String> {
         "reboot" => wish(Wish::Reboot((!rest.is_empty()).then(|| rest.to_string()))),
         "off" => wish(Wish::Off),
         "stall" => wish(Wish::Stall),
+        "screen" if matches!(rest, "on" | "off") => wish(Wish::Screen(rest == "on")),
         _ => Err(format!("not understood: {line}")),
     }
 }

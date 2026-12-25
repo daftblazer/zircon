@@ -49,6 +49,7 @@ fn main() {
     watchdog::watch_main_loop();
 
     let mut stall = false;
+    let mut screen_is_ours = true;
     let mut menu_after_crash = false;
     let mut screen: Option<screen::Screen> = None;
     let mut last_error = String::new();
@@ -69,7 +70,7 @@ fn main() {
             set_menu_flag(true);
         }
         let idle = link::last_use().map_or(now, |t| t.elapsed());
-        if screen.is_none() {
+        if screen.is_none() && screen_is_ours {
             match screen::Screen::open() {
                 Ok(s) => screen = Some(s),
                 Err(e) if e != last_error => {
@@ -119,6 +120,12 @@ fn main() {
                 unsafe { libc::reboot(libc::LINUX_REBOOT_CMD_KEXEC) };
                 say("the new kernel didn't start");
             }
+            Some(link::Wish::Screen(ours)) => {
+                screen_is_ours = ours;
+                if !ours {
+                    screen = None;
+                }
+            }
             Some(link::Wish::Stall) => {
                 say("standing still, as asked");
                 stall = true;
@@ -128,7 +135,7 @@ fn main() {
         if let Some((zone, t)) = facts::hottest().filter(|h| h.1 >= TOO_HOT_C) {
             power_off(&format!("{zone} at {t:.0} C"), log_ready, picture_at);
         }
-        std::thread::sleep(Duration::from_millis(if screen.is_some() { 50 } else { 10 }));
+        std::thread::sleep(Duration::from_millis(if screen.is_some() || !screen_is_ours { 50 } else { 10 }));
     }
 }
 

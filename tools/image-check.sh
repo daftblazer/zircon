@@ -47,6 +47,8 @@ check "a shell, and timeout for the USB link" sh -c "[ -L $tmp/root/bin/sh ] && 
 check "device tree: USB port is a device" sh -c "awk '/usb@a600000 \{/{f=1} f&&/dr_mode/{print;exit}' $tmp/dts | grep -q peripheral"
 check "device tree: crash log area" grep -q 'compatible = "ramoops"' "$tmp/dts"
 check "audio DSP firmware" sh -c "[ -s $tmp/root/lib/firmware/qcom/sm8550/retroidpocket/rp6/adsp.mbn ] && [ -s $tmp/root/lib/firmware/qcom/sm8550/retroidpocket/rp6/adsp_dtb.mbn ]"
+check "graphics firmware" sh -c "[ -s $tmp/root/lib/firmware/qcom/a740_sqe.fw ] && [ -s $tmp/root/lib/firmware/qcom/gmu_gen70200.bin ] && [ -s $tmp/root/lib/firmware/qcom/sm8550/a740_zap.mbn ]"
+check "Vulkan driver" sh -c "[ -s $tmp/root/usr/lib/libvulkan_freedreno.so ] && ls $tmp/root/usr/share/vulkan/icd.d/*freedreno* "
 check "no build machine paths in the startup program" sh -c "! grep -aqE '/home/|/mnt/' $tmp/root/usr/bin/shard-init"
 for o in SCSI SCSI_UFSHCD SCSI_UFS_QCOM PHY_QCOM_QMP_UFS BLK_DEV_NVME USB_STORAGE EFIVAR_FS EFI_VARS_PSTORE QCOM_QSEECOM QCOM_QSEECOM_UEFISECAPP MODULES; do check "kernel without $o" off $o; done
 for o in EFI_STUB DEVTMPFS MMC_SDHCI_MSM VFAT_FS DRM_MSM_DPU DRM_MSM_DSI_7NM_PHY DRM_PANEL_VISIONOX_VTDR6130_COG BACKLIGHT_PWM SM_DISPCC_8550 USB_CONFIGFS_ACM QCOM_Q6V5_PAS BATTERY_QCOM_BATTMGR PSTORE_RAM NVMEM_REBOOT_MODE KEXEC_FILE INPUT_PM8941_PWRKEY QCOM_TSENS; do check "kernel with $o" on $o; done
