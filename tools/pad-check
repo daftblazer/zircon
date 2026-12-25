@@ -1,0 +1,51 @@
+#!/usr/bin/python3
+"""Records the RP6's buttons, sticks and triggers while somebody uses them: tools/pad-check [MINUTES]
+Ends when every one was seen (sticks and triggers over their whole way) or the time is up; prints what is missing."""
+import os, struct, subprocess, sys, tempfile, time
+
+RP6 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rp6")
+KEYS = {0x220: "D-pad up", 0x221: "D-pad down", 0x222: "D-pad left", 0x223: "D-pad right", 0x130: "South", 0x131: "East",
+        0x133: "North", 0x134: "West", 0x136: "L1", 0x137: "R1", 0x13a: "Select", 0x13b: "Start", 0x13d: "left stick click",
+        0x13e: "right stick click", 0x13c: "Home", 0x116: "Back", 0x132: "rear right", 0x135: "rear left", 115: "volume up",
+        114: "volume down"}
+AXES = {0: "left stick left/right", 1: "left stick up/down", 3: "right stick left/right", 4: "right stick up/down",
+        2: "L2", 5: "R2"}
+FULL = {2: 1552, 5: 1552}
+run = lambda s: subprocess.run([RP6, "run", s], capture_output=True, text=True).stdout
+
+
+def main():
+    end = time.time() + 60 * float(sys.argv[1] if len(sys.argv) > 1 else 5)
+    run("for e in 1 2 3; do setsid cat /dev/input/event$e > /tmp/pad$e 2>/dev/null < /dev/null & done")
+    keys, axes, said = [], {}, 0
+    try:
+        while time.time() < end:
+            time.sleep(4)
+            keys, axes = [], {}
+            for e in (1, 2, 3):
+                with tempfile.NamedTemporaryFile() as t:
+                    subprocess.run([RP6, "get", f"/tmp/pad{e}", t.name], capture_output=True)
+                    data = open(t.name, "rb").read()
+                for _, _, kind, code, value in struct.iter_unpack("qqHHi", data[:len(data) // 24 * 24]):
+                    if kind == 1 and value == 1:
+                        keys.append(KEYS.get(code, f"unknown {code:#x}"))
+                    elif kind == 3:
+                        lo, hi = axes.get(code, (0, 0))
+                        axes[code] = min(lo, value), max(hi, value)
+            missing = [n for n in KEYS.values() if n not in keys]
+            missing += [n for c, n in AXES.items() if axes.get(c, (0, 0))[1] < FULL.get(c, 1024) * 0.9
+                        or c not in FULL and axes[c][0] > -1024 * 0.9]
+            if len(keys) != said:
+                said = len(keys)
+                last = time.time()
+            if not missing or said >= 10 and time.time() - last > 45:
+                break
+    finally:
+        run("killall cat; rm -f /tmp/pad?")
+    print("pressed, in order:", ", ".join(keys))
+    print("ways:", ", ".join(f"{AXES.get(c, c)} {lo}..{hi}" for c, (lo, hi) in sorted(axes.items())))
+    print("missing:", ", ".join(missing) or "nothing")
+    return bool(missing)
+
+
+sys.exit(main())
