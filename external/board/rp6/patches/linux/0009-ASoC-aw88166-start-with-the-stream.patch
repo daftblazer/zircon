@@ -1,0 +1,122 @@
+Subject: [PATCH] ASoC: aw88166: start with the stream's trigger, and send the settings in blocks
+
+The amplifier was started when the path was powered up, before the trigger that brings the bit clock. The first
+start always failed, and the second one, after the firmware was loaded again, cost more than a second of sound.
+A program that opens the device without playing had it try five times for nothing.
+Firmware and settings go over in blocks instead of word by word: the settings are written before every start.
+---
+--- a/sound/soc/codecs/aw88166.c	2026-12-25 09:24:31.209591720 -0600
++++ b/sound/soc/codecs/aw88166.c	2026-12-25 10:03:19.419724302 -0600
+@@ -95,7 +95,7 @@
+ 	if (ret)
+ 		return ret;
+ 	if ((reg_val & AW88166_BIT_PLL_CHECK) != AW88166_BIT_PLL_CHECK) {
+-		dev_err(aw_dev->dev, "check pll lock fail, reg_val:0x%04x", reg_val);
++		dev_dbg(aw_dev->dev, "check pll lock fail, reg_val:0x%04x", reg_val);
+ 		return -EINVAL;
+ 	}
+ 
+@@ -106,15 +106,14 @@
+ {
+ 	int ret, i;
+ 
+-	for (i = 0; i < AW88166_DEV_SYSST_CHECK_MAX; i++) {
++	/* The bit clock comes with the stream's trigger, which also started this: up to 100 ms are given to it. */
++	for (i = 0; i < 5 * AW88166_DEV_SYSST_CHECK_MAX; i++) {
+ 		ret = aw_dev_get_iis_status(aw_dev);
+-		if (ret) {
+-			dev_err(aw_dev->dev, "mode1 iis signal check error");
+-			usleep_range(AW88166_2000_US, AW88166_2000_US + 10);
+-		} else {
++		if (!ret)
+ 			return 0;
+-		}
++		usleep_range(AW88166_2000_US, AW88166_2000_US + 10);
+ 	}
++	dev_err(aw_dev->dev, "mode1 iis signal check error");
+ 
+ 	return -EPERM;
+ }
+@@ -807,25 +806,13 @@
+ 	ret = regmap_write(aw_dev->regmap, AW88166_DSPMADD_REG, base);
+ 	if (ret)
+ 		return ret;
+-#ifdef AW88166_DSP_I2C_WRITES
+-	u32 tmp_len;
++	/* In blocks: word by word the settings alone took half a second, which was missing from the sound. */
+ 	for (i = 0; i < len; i += AW88166_MAX_RAM_WRITE_BYTE_SIZE) {
+-		tmp_len = min(len - i, AW88166_MAX_RAM_WRITE_BYTE_SIZE);
+-		ret = regmap_raw_write(aw_dev->regmap, AW88166_DSPMDAT_REG,
+-					&data[i], tmp_len);
++		ret = regmap_noinc_write(aw_dev->regmap, AW88166_DSPMDAT_REG, &data[i],
++					 min_t(unsigned int, len - i, AW88166_MAX_RAM_WRITE_BYTE_SIZE));
+ 		if (ret)
+ 			return ret;
+ 	}
+-#else
+-	__be16 reg_val;
+-	for (i = 0; i < len; i += 2) {
+-		reg_val = cpu_to_be16p((u16 *)(data + i));
+-		ret = regmap_write(aw_dev->regmap, AW88166_DSPMDAT_REG,
+-					(u16)reg_val);
+-		if (ret)
+-			return ret;
+-	}
+-#endif
+ 	return 0;
+ }
+ 
+@@ -1187,6 +1174,14 @@
+ 		container_of(work, struct aw88166, start_work.work);
+ 
+ 	guard(mutex)(&aw88166->lock);
++	if (aw88166->aw_pa->status == AW88166_DEV_PW_ON)
++		return;
++	/*
++	 * The settings are always written again, and only now that the clock runs: the DSP changes its copy
++	 * while it plays, and the check at the next start would fail on it.
++	 */
++	if (aw88166_dev_fw_update(aw88166, AW88166_DSP_FW_UPDATE_OFF, true))
++		dev_err(aw88166->aw_pa->dev, "settings update failed\n");
+ 	aw88166_start_pa(aw88166);
+ }
+ 
+@@ -1308,7 +1303,26 @@
+ 	dev_dbg(dai->dev, "shutdown stream=%d", substream->stream);
+ }
+ 
++static int aw88166_trigger(struct snd_pcm_substream *substream, int cmd, struct snd_soc_dai *dai)
++{
++	struct aw88166 *aw88166 = snd_soc_component_get_drvdata(dai->component);
++
++	if (substream->stream != SNDRV_PCM_STREAM_PLAYBACK || aw88166->aw_pa->fw_status != AW88166_DEV_FW_OK)
++		return 0;
++	switch (cmd) {
++	case SNDRV_PCM_TRIGGER_START:
++	case SNDRV_PCM_TRIGGER_RESUME:
++	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
++		queue_delayed_work(system_dfl_wq, &aw88166->start_work, AW88166_START_WORK_DELAY_MS);
++		break;
++	default:
++		break;
++	}
++	return 0;
++}
++
+ static const struct snd_soc_dai_ops aw88166_dai_ops = {
++	.trigger = aw88166_trigger,
+ 	.startup = aw88166_startup,
+ 	.set_fmt = aw88166_set_fmt,
+ 	.set_sysclk = aw88166_set_dai_sysclk,
+@@ -1701,9 +1715,10 @@
+ 	guard(mutex)(&aw88166->lock);
+ 	switch (event) {
+ 	case SND_SOC_DAPM_PRE_PMU:
+-		aw88166_start(aw88166, AW88166_ASYNC_START);
++		/* Nothing yet: without a running stream there is no clock to start on (aw88166_trigger). */
+ 		break;
+ 	case SND_SOC_DAPM_POST_PMD:
++		cancel_delayed_work(&aw88166->start_work);
+ 		aw88166_stop(aw88166->aw_pa);
+ 		break;
+ 	default:
