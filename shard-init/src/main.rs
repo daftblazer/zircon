@@ -213,9 +213,30 @@ fn finish(why: &str, log_ready: bool, picture_at: Option<(f64, f64)>) {
         unsafe { libc::umount(dir.as_ptr()) };
     }
     set_menu_flag(false);
+    stop_audio_dsp();
     // The answer to the PC is still on its way.
     std::thread::sleep(Duration::from_millis(200));
     unsafe { libc::sync() };
+}
+
+/// The kernel leaves the audio DSP running over a restart, and it may then disturb the loader (its USB transfers broke off).
+/// Waits 5 s at most, so a DSP that doesn't stop can't hold up the restart.
+fn stop_audio_dsp() {
+    let (done, stopped) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for e in fs::read_dir("/sys/class/remoteproc").into_iter().flatten().flatten() {
+            let state = e.path().join("state");
+            if fs::read_to_string(&state).is_ok_and(|s| s.trim() == "running") {
+                if let Err(e) = fs::write(&state, "stop") {
+                    say(&format!("audio DSP not stopped: {e}"));
+                }
+            }
+        }
+        let _ = done.send(());
+    });
+    if stopped.recv_timeout(Duration::from_secs(5)).is_err() {
+        say("audio DSP not stopped within 5 s");
+    }
 }
 
 /// In the small kernel that takes over after a crash: what the crashed one left goes to the card, then back to the loader's menu.

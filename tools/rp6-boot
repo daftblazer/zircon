@@ -6,10 +6,12 @@ here=$(dirname "$0"); img=$1
 ready() { [ -n "$(fastboot devices 2>/dev/null)" ]; }
 ready || "$here/rp6" reboot bootloader > /dev/null
 n=0; until ready; do n=$((n+1)); [ $n -lt 60 ] || { echo "rp6-boot: no fastboot after 60 s" >&2; exit 1; }; sleep 1; done
-# A transfer right after it appears can break off, and then fastboot takes everything for the rest of the image.
-sleep 1
-if ! timeout 4 fastboot getvar version-bootloader 2>&1 | grep -q '^version-bootloader: 1'; then
-	"$here/fastboot-unstick"; timeout 4 fastboot getvar version-bootloader 2>&1 | grep '^version-bootloader: 1'
-fi
-timeout 30 fastboot boot "$img" 2>&1 | grep -q '^Finished' || { echo "rp6-boot: the image didn't start" >&2; exit 1; }
+# The loader's fastboot sometimes misreads a command the first time (it then refuses it, or waits for more than the image has) and
+# takes it when it is repeated.
+sleep 1; n=0
+until out=$(timeout 15 fastboot boot "$img" 2>&1); echo "$out" | grep -q '^Finished'; do
+	n=$((n+1)); [ $n -lt 5 ] || { echo "$out" >&2; echo "rp6-boot: the image didn't start" >&2; exit 1; }
+	case $out in *remote:*) ;; *) ready && "$here/fastboot-unstick" ;; esac
+	sleep 1
+done
 "$here/rp6" wait 40

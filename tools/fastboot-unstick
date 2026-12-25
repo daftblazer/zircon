@@ -1,9 +1,9 @@
 #!/usr/bin/python3 -I
 """Gets OpenABL's fastboot going again after a "fastboot boot" transfer that broke off: it waits for the rest of the image and
 takes everything for part of it. Sends zeros until it has enough. That fills a buffer in memory; nothing starts or is written."""
-import ctypes, fcntl, glob, os, struct, sys
+import ctypes, fcntl, glob, os, struct, sys, time
 
-BULK, CLAIM = 0xC0185502, 0x8004550F
+BULK, CLAIM, RESET = 0xC0185502, 0x8004550F, 0x5514
 MOST = 128 << 20
 
 for d in glob.glob("/sys/bus/usb/devices/*/idVendor"):
@@ -17,6 +17,8 @@ eps = [int(os.path.basename(e)[3:], 16) for e in glob.glob(b + "/*:1.0/ep_*")]
 out = next(e for e in eps if e and not e & 0x80)
 bus, dev = (int(open(f"{b}/{n}").read()) for n in ("busnum", "devnum"))
 f = os.open(f"/dev/bus/usb/{bus:03}/{dev:03}", os.O_RDWR)
+fcntl.ioctl(f, RESET, 0)  # without it the loader takes no data at all
+time.sleep(1)
 fcntl.ioctl(f, CLAIM, struct.pack("I", 0))
 zeros, sent = ctypes.create_string_buffer(16384), 0
 while sent < MOST:

@@ -65,6 +65,154 @@
 	};
 };
 
+/*
+ * Mainline gives the processors temperature limits and nothing that keeps to them: the fan alone lets all cores at full speed
+ * reach 90 C. From 85 C on, each cluster lowers its own speed.
+ */
+&cpu3_top_alert0 { temperature = <85000>; };
+&cpu3_bottom_alert0 { temperature = <85000>; };
+&cpu4_top_alert0 { temperature = <85000>; };
+&cpu4_bottom_alert0 { temperature = <85000>; };
+&cpu5_top_alert0 { temperature = <85000>; };
+&cpu5_bottom_alert0 { temperature = <85000>; };
+&cpu6_top_alert0 { temperature = <85000>; };
+&cpu6_bottom_alert0 { temperature = <85000>; };
+&cpu7_top_alert0 { temperature = <85000>; };
+&cpu7_middle_alert0 { temperature = <85000>; };
+&cpu7_bottom_alert0 { temperature = <85000>; };
+&cpu0_alert0 { temperature = <85000>; };
+&cpu1_alert0 { temperature = <85000>; };
+&cpu2_alert0 { temperature = <85000>; };
+
+&{/thermal-zones} {
+	cpu3-top-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu3_top_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu3-bottom-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu3_bottom_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu4-top-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu4_top_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu4-bottom-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu4_bottom_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu5-top-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu5_top_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu5-bottom-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu5_bottom_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu6-top-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu6_top_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu6-bottom-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu6_bottom_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu7-top-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu7_top_alert0>;
+				cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu7-middle-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu7_middle_alert0>;
+				cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu7-bottom-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu7_bottom_alert0>;
+				cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu0-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu0_alert0>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu1-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu1_alert0>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu2-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu2_alert0>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+};
+
 /* The internal storage stays out of reach until Shard is meant to live there. The kernel has no driver for it either. */
 &ufs_mem_hc { status = "disabled"; };
 &ufs_mem_phy { status = "disabled"; };
