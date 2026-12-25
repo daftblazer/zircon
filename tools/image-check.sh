@@ -42,7 +42,7 @@ gzip -dc "$b$(key initrd)" 2>/dev/null | (mkdir -p "$tmp/root" && cd "$tmp/root"
 check "startup program is there, for arm64" sh -c "readelf -h $tmp/root/usr/bin/shard-init | grep -q AArch64 && [ \"\$(readlink $tmp/root/init)\" = usr/bin/shard-init ]"
 missing=$(readelf -d "$tmp/root/usr/bin/shard-init" 2>/dev/null | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | while read -r l; do find "$tmp/root" -name "$l" | grep -q . || echo "$l"; done)
 check "its libraries are there ${missing}" test -z "$missing"
-check "mount points are there" test -d "$tmp/root/dev" -a -d "$tmp/root/proc" -a -d "$tmp/root/sys" -a -d "$tmp/root/log"
+check "mount points are there" test -d "$tmp/root/dev" -a -d "$tmp/root/proc" -a -d "$tmp/root/sys" -a -d "$tmp/root/log" -a -d "$tmp/root/game" -a -d "$tmp/root/saves"
 check "a shell, and timeout for the USB link" sh -c "[ -L $tmp/root/bin/sh ] && [ -L $tmp/root/usr/bin/timeout ]"
 check "device tree: USB port is a device" sh -c "awk '/usb@a600000 \{/{f=1} f&&/dr_mode/{print;exit}' $tmp/dts | grep -q peripheral"
 check "device tree: crash log area" grep -q 'compatible = "ramoops"' "$tmp/dts"

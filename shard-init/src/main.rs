@@ -6,6 +6,8 @@ mod facts;
 mod keys;
 mod light;
 mod link;
+mod play;
+mod rest;
 mod screen;
 mod sound;
 mod watchdog;
@@ -16,9 +18,14 @@ use std::os::unix::fs::FileExt;
 use std::time::{Duration, Instant};
 
 /// Switches itself off this long after its start or the PC's last request, so a device that shows nothing doesn't run its battery down.
+/// Using the device's buttons counts too.
 const RUN_LIMIT: Duration = Duration::from_secs(600);
+/// The same while a program has the screen: switching off loses what isn't saved.
+const RUN_LIMIT_PROGRAM: Duration = Duration::from_secs(3600);
 /// Off at this temperature, whatever the kernel's own limits do.
 const TOO_HOT_C: f64 = 95.0;
+/// The card, its game and the sound service are looked for this long.
+const CARD_WAIT: Duration = Duration::from_secs(15);
 const LOG_LABEL: &str = "shard-log";
 const LOG_DIR: &str = "/log";
 
@@ -64,7 +71,13 @@ fn main() {
     let mut log_ready = false;
     let mut next_log = Duration::ZERO;
     let mut next_draw = Duration::ZERO;
+    let (mut game_ready, mut saves_ready, mut game_sought, mut game_wanted) = (false, false, false, false);
+    let mut game: Option<std::process::Child> = None;
     let mut keys = keys::Keys::default();
+    let mut light = rest::Light::Full;
+    let mut kept_light = None;
+    // The picture and its light start anew when the screen changes hands.
+    let mut screen_since = Instant::now();
 
     loop {
         let now = start.elapsed();
@@ -76,7 +89,8 @@ fn main() {
             menu_after_crash = true;
             set_menu_flag(true);
         }
-        let idle = link::last_use().map_or(now, |t| t.elapsed());
+        let idle = link::last_use().max(keys.touched()).map_or(now, |t| t.elapsed());
+        let run_limit = if screen_is_ours { RUN_LIMIT } else { RUN_LIMIT_PROGRAM };
         if screen.is_none() && screen_is_ours {
             match screen::Screen::open() {
                 Ok(s) => screen = Some(s),
@@ -88,8 +102,10 @@ fn main() {
             }
         }
         if let Some(s) = screen.as_mut().filter(|_| now >= next_draw) {
-            let left = RUN_LIMIT.saturating_sub(idle).as_secs();
-            match s.show(|c| canvas::test_picture(c, &facts::lines(picture_at, left))) {
+            let left = run_limit.saturating_sub(idle).as_secs();
+            let dark = light == rest::Light::Dark;
+            // Black as well as unlit: the pixels must be off whatever the panel makes of brightness 0.
+            match s.show(|c| if dark { c.px.fill(0) } else { canvas::test_picture(c, &facts::lines(picture_at, left)) }) {
                 Ok(()) if picture_at.is_none() => {
                     let at = (facts::uptime(), facts::since_power_on());
                     say(&format!("first picture {:.2} s after the kernel's start, {:.2} s on the chip's counter", at.0, at.1));
@@ -108,6 +124,41 @@ fn main() {
         if !log_ready {
             log_ready = mount_log();
         }
+        // The game's partitions come with the card, moments after the start.
+        if !game_sought && now < CARD_WAIT {
+            game_ready |= mount_part(play::GAME_LABEL, play::GAME_DIR, "ext4", libc::MS_RDONLY | libc::MS_NOATIME);
+            saves_ready |= game_ready && mount_part(play::SAVES_LABEL, play::SAVES_DIR, "ext4", libc::MS_NOATIME);
+            // Without its saves a game doesn't start: what is played would be lost.
+            if game_ready && saves_ready && sound::ready() {
+                game_sought = true;
+                game_wanted = true;
+            }
+        } else if !game_sought {
+            game_sought = true;
+            if game_ready {
+                say(&format!("the game doesn't start: saves partition {saves_ready}, sound {}", sound::ready()));
+                game_wanted = saves_ready;
+            }
+        }
+        if std::mem::take(&mut game_wanted) && game.is_none() {
+            screen = None;
+            match play::find().and_then(|g| play::start(&g)) {
+                Ok(child) => {
+                    say(&format!("game started {:.2} s after the kernel's start", facts::uptime()));
+                    game = Some(child);
+                    screen_is_ours = false;
+                    screen_since = Instant::now();
+                    clocks::keep_awake(true);
+                }
+                Err(e) => say(&format!("the game doesn't start: {e}")),
+            }
+        }
+        if let Some(status) = game.as_mut().and_then(|g| g.try_wait().ok().flatten()) {
+            say(&format!("the game ended: {status}"));
+            game_over(&mut game, log_ready);
+            screen_is_ours = true;
+            screen_since = Instant::now();
+        }
         if log_ready && now >= next_log {
             write_log(picture_at);
             write_history();
@@ -116,17 +167,34 @@ fn main() {
         if !lit {
             lit = light::set(light::AT_START);
         }
-        for press in keys.presses() {
+        let presses = keys.presses();
+        let was_dark = light == rest::Light::Dark;
+        let new_light = rest::light(keys.touched().max(Some(screen_since)).map_or(now, |t| t.elapsed()), screen_is_ours);
+        if lit && new_light != light {
+            light::rest(light, new_light, &mut kept_light);
+            light = new_light;
+            next_draw = Duration::ZERO;
+        }
+        // On a dark screen a button only wakes it.
+        for press in presses.into_iter().filter(|_| !was_dark) {
             match press {
-                keys::Press::Power => power_off("power button", log_ready, picture_at),
+                keys::Press::Power => {
+                    game_over(&mut game, log_ready);
+                    power_off("power button", log_ready, picture_at)
+                }
                 keys::Press::Volume(by) => sound::change(by),
                 keys::Press::Brightness(by) => light::change(by),
             }
         }
-        if idle >= RUN_LIMIT {
+        if idle >= run_limit {
+            game_over(&mut game, log_ready);
             power_off("time limit", log_ready, picture_at);
         }
-        match link::wish() {
+        let wish = link::wish();
+        if matches!(wish, Some(link::Wish::Off | link::Wish::Reboot(_) | link::Wish::Kexec)) {
+            game_over(&mut game, log_ready);
+        }
+        match wish {
             Some(link::Wish::Off) => power_off("asked by the PC", log_ready, picture_at),
             Some(link::Wish::Reboot(reason)) => restart(reason.as_deref(), log_ready, picture_at),
             Some(link::Wish::Kexec) => {
@@ -136,10 +204,17 @@ fn main() {
             }
             Some(link::Wish::Screen(ours)) => {
                 screen_is_ours = ours;
+                screen_since = Instant::now();
                 clocks::keep_awake(!ours);
                 if !ours {
                     screen = None;
                 }
+            }
+            Some(link::Wish::Game(true)) => game_wanted = true,
+            Some(link::Wish::Game(false)) => {
+                game_over(&mut game, log_ready);
+                screen_is_ours = true;
+                screen_since = Instant::now();
             }
             Some(link::Wish::Stall) => {
                 say("standing still, as asked");
@@ -148,6 +223,7 @@ fn main() {
             None => {}
         }
         if let Some((zone, t)) = facts::hottest().filter(|h| h.1 >= TOO_HOT_C) {
+            game_over(&mut game, log_ready);
             power_off(&format!("{zone} at {t:.0} C"), log_ready, picture_at);
         }
         std::thread::sleep(Duration::from_millis(if screen.is_some() || !screen_is_ours { 50 } else { 10 }));
@@ -183,16 +259,34 @@ fn mount(src: &str, dir: &str, kind: &str, flags: libc::c_ulong) -> bool {
     unsafe { libc::mount(s.as_ptr(), d.as_ptr(), k.as_ptr(), flags, std::ptr::null()) == 0 }
 }
 
-/// Mounts the card's log partition: found by its name, and only on an SD card (mmcblk*).
+/// Ends the game if it still runs; what it wrote is on the card and its last words are in the log.
+fn game_over(game: &mut Option<std::process::Child>, log_ready: bool) {
+    let Some(mut child) = game.take() else { return };
+    play::end(&mut child);
+    clocks::keep_awake(false);
+    if log_ready {
+        let _ = fs::copy("/run/shard/game.txt", format!("{LOG_DIR}/game.txt"));
+    }
+    unsafe { libc::sync() };
+}
+
 fn mount_log() -> bool {
+    mount_part(LOG_LABEL, LOG_DIR, "vfat", libc::MS_NOATIME)
+}
+
+/// Mounts one of the card's partitions: found by its name, and only on an SD card (mmcblk*). True if it is there already.
+fn mount_part(label: &str, dir_to: &str, kind: &str, flags: libc::c_ulong) -> bool {
+    if fs::read_to_string("/proc/mounts").unwrap_or_default().lines().any(|l| l.split(' ').nth(1) == Some(dir_to)) {
+        return true;
+    }
     let Ok(dir) = fs::read_dir("/sys/class/block") else { return false };
     for e in dir.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let uevent = fs::read_to_string(e.path().join("uevent")).unwrap_or_default();
-        if name.starts_with("mmcblk") && uevent.lines().any(|l| l == format!("PARTNAME={LOG_LABEL}")) {
-            let ok = mount(&format!("/dev/{name}"), LOG_DIR, "vfat", libc::MS_NOATIME);
+        if name.starts_with("mmcblk") && uevent.lines().any(|l| l == format!("PARTNAME={label}")) {
+            let ok = mount(&format!("/dev/{name}"), dir_to, kind, flags);
             if ok {
-                say(&format!("log partition {name}"));
+                say(&format!("{label} is {name}"));
             }
             return ok;
         }
@@ -235,6 +329,8 @@ fn finish(why: &str, menu: bool, log_ready: bool, picture_at: Option<(f64, f64)>
         let dir = std::ffi::CString::new(LOG_DIR).unwrap();
         unsafe { libc::umount(dir.as_ptr()) };
     }
+    let saves = std::ffi::CString::new(play::SAVES_DIR).unwrap();
+    unsafe { libc::umount(saves.as_ptr()) };
     set_menu_flag(menu);
     sound::stop();
     stop_audio_dsp();

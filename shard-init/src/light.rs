@@ -1,10 +1,13 @@
 //! The screen's brightness, in 16 steps that look about equally far apart.
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use crate::rest::Light;
 
 const STEPS: i64 = 16;
 /// A quarter of the full light: comfortable indoors.
 pub const AT_START: i64 = 8;
+const DIM: i64 = 2;
 
 fn raw(step: i64, max: i64) -> i64 {
     (max * step * step / (STEPS * STEPS)).max(1)
@@ -21,14 +24,34 @@ fn device() -> Option<(PathBuf, i64)> {
     Some((dir, max))
 }
 
+/// Dims, darkens or lights the panel again. The chosen step is `kept` while it is dimmed; dark is the panel's own switch.
+pub fn rest(from: Light, to: Light, kept: &mut Option<i64>) {
+    let Some((dir, max)) = device() else { return };
+    if to == Light::Full {
+        if let Some(s) = kept.take() {
+            set(s);
+        }
+    } else if from == Light::Full {
+        *kept = chosen(&dir, max);
+        set(kept.map_or(DIM, |s| s.min(DIM)));
+    }
+    if (from == Light::Dark) != (to == Light::Dark) {
+        // FB_BLANK_POWERDOWN, FB_BLANK_UNBLANK
+        let _ = fs::write(dir.join("bl_power"), if to == Light::Dark { "4" } else { "0" });
+    }
+}
+
+fn chosen(dir: &Path, max: i64) -> Option<i64> {
+    Some(step(fs::read_to_string(dir.join("brightness")).ok()?.trim().parse().ok()?, max))
+}
+
 /// False while the screen isn't there yet.
 pub fn set(to: i64) -> bool {
     device().is_some_and(|(dir, max)| fs::write(dir.join("brightness"), raw(to.clamp(1, STEPS), max).to_string()).is_ok())
 }
 
 pub fn change(by: i32) {
-    let now = device().and_then(|(dir, max)| Some(step(fs::read_to_string(dir.join("brightness")).ok()?.trim().parse().ok()?, max)));
-    if let Some(now) = now {
+    if let Some(now) = device().and_then(|(dir, max)| chosen(&dir, max)) {
         set(now + i64::from(by));
     }
 }

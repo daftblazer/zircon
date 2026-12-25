@@ -66,6 +66,11 @@ pub fn start() {
     });
 }
 
+/// Whether programs can reach the sound service.
+pub fn ready() -> bool {
+    std::path::Path::new(RUNTIME_DIR).join("pipewire-0").exists()
+}
+
 /// Louder or quieter by so many steps of 5 %.
 pub fn change(by: i32) {
     STEPS.fetch_add(by, Ordering::Relaxed);

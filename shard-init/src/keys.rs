@@ -1,10 +1,13 @@
 //! The device's own buttons: power, and the volume buttons, which with Home held set the brightness.
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::Read;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::time::{Duration, Instant};
 
 const EV_KEY: u16 = 1;
+const EV_ABS: u16 = 3;
 const VOLUME_DOWN: u16 = 114;
 const VOLUME_UP: u16 = 115;
 const POWER: u16 = 116;
@@ -59,9 +62,29 @@ pub struct Keys {
     /// Every input device, opened as it appears.
     open: Vec<(String, File)>,
     meaning: Meaning,
+    /// Sticks and triggers away from their rest: input device, axis.
+    pushed: HashSet<(usize, u16)>,
+    touched: Option<Instant>,
+}
+
+/// How far an axis goes. A quarter of it counts as pushed, so a stick that rests a little off doesn't.
+fn reach(f: &File, axis: u16) -> i32 {
+    // struct input_absinfo: value, minimum, maximum, fuzz, flat, resolution; EVIOCGABS(axis)
+    let mut info = [0i32; 6];
+    let ok = unsafe { libc::ioctl(f.as_raw_fd(), 0x8018_4540 + libc::c_ulong::from(axis), info.as_mut_ptr()) } >= 0;
+    if ok { info[2] } else { 0 }
+}
+
+fn is_pushed(value: i32, reach: i32) -> bool {
+    reach > 0 && value.unsigned_abs() > reach.unsigned_abs() / 4
 }
 
 impl Keys {
+    /// When a button, stick or trigger was last used, as far as `presses` has seen.
+    pub fn touched(&self) -> Option<Instant> {
+        if self.pushed.is_empty() { self.touched } else { Some(Instant::now()) }
+    }
+
     pub fn presses(&mut self) -> Vec<Press> {
         for e in fs::read_dir("/dev/input").into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
@@ -73,7 +96,7 @@ impl Keys {
         }
         let now = Instant::now();
         let mut out = Vec::new();
-        for (_, f) in &mut self.open {
+        for (i, (_, f)) in self.open.iter_mut().enumerate() {
             // struct input_event: 16 bytes of time, type u16, code u16, value i32
             let mut buf = [0u8; 24 * 32];
             while let Ok(n) = f.read(&mut buf) {
@@ -83,7 +106,17 @@ impl Keys {
                 for e in buf[..n].chunks_exact(24) {
                     let half = |i: usize| u16::from_ne_bytes([e[i], e[i + 1]]);
                     let value = i32::from_ne_bytes([e[20], e[21], e[22], e[23]]);
+                    if half(16) == EV_ABS {
+                        let axis = (i, half(18));
+                        if is_pushed(value, reach(f, axis.1)) {
+                            self.pushed.insert(axis);
+                            self.touched = Some(now);
+                        } else {
+                            self.pushed.remove(&axis);
+                        }
+                    }
                     if half(16) == EV_KEY && value != 2 {
+                        self.touched = Some(now);
                         out.extend(self.meaning.key(half(18), value == 1, now));
                     }
                 }
@@ -123,6 +156,12 @@ mod tests {
         assert_eq!(m.repeat(at(500)), Some(Press::Volume(1)));
         m.key(VOLUME_UP, false, at(510));
         assert_eq!(m.repeat(at(900)), None);
+    }
+
+    #[test]
+    fn a_stick_that_rests_a_little_off_is_not_pushed() {
+        assert!(!is_pushed(-300, 1408) && is_pushed(-400, 1408) && is_pushed(400, 1408));
+        assert!(!is_pushed(5, 0));
     }
 
     #[test]
