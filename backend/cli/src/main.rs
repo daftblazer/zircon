@@ -68,7 +68,8 @@ enum GameCmd {
     ///
     /// Without --script, type commands on stdin: pause, resume, reset, flush_saves, quit,
     /// close (drop the control socket, as if the console crashed), wait <secs>,
-    /// expect <event> [<n>ms|<n>s].
+    /// expect <event> [<n>ms|<n>s], device <state> (what a handheld or console tells the game:
+    /// mains, fast, slow or battery; docked; console; WxH@Hz; full or saver).
     Run {
         /// The game folder (`game/` of a disc)
         game_dir: PathBuf,
@@ -446,7 +447,7 @@ impl Driver {
     }
 
     async fn interactive(&mut self, session: &mut GameSession) -> Result<bool> {
-        self.say("commands: pause resume reset flush_saves quit close | wait <s> | expect <event> [<n>ms]");
+        self.say("commands: pause resume reset flush_saves quit close | wait <s> | expect <event> [<n>ms] | device <mains|fast|slow|battery> [docked] [console] [WxH@Hz] [full|saver]");
         let mut stdin = BufReader::new(tokio::io::stdin()).lines();
         loop {
             tokio::select! {

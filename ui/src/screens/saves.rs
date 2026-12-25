@@ -8,6 +8,7 @@ use iced::widget::{column, container, image};
 use iced::{ContentFit, Length};
 use zircon_console::{DriveInfo, HistoryInfo, PlaceSaves, SaveInfo};
 
+use super::keyboard::{Keyboard, Typed};
 use super::settings::SIDEBAR_ROW_W;
 use super::{Acts, act};
 use crate::images::Images;
@@ -24,6 +25,8 @@ pub enum Step {
     History,
     Restore,
     Format,
+    /// A new name for the focused memory card.
+    Rename,
 }
 
 pub struct Saves {
@@ -35,6 +38,7 @@ pub struct Saves {
     pending_entry: String,
     pending_time: String,
     pub sheet: ListState,
+    keyboard: Keyboard,
     /// The step whose sheet was drawn last, so the sheet can leave with its content after the
     /// step went back to Browse.
     last_sheet: std::cell::Cell<Step>,
@@ -53,6 +57,7 @@ impl Default for Saves {
             pending_entry: String::new(),
             pending_time: String::new(),
             sheet: ListState::default(),
+            keyboard: Keyboard::default(),
             last_sheet: std::cell::Cell::new(Step::Browse),
             seen_places: None,
         }
@@ -273,7 +278,7 @@ impl Saves {
                 (Row::new("Erase and format"), Some("yes".into())),
                 (Row::new("Cancel"), Some("no".into())),
             ],
-            Step::Browse => Vec::new(),
+            Step::Browse | Step::Rename => Vec::new(),
         }
     }
 
@@ -345,8 +350,22 @@ impl Saves {
                 }
                 self.step = Step::Browse;
             }
-            Step::Browse => {}
+            Step::Browse | Step::Rename => {}
         }
+    }
+
+    #[cfg(feature = "walk")]
+    /// The keyboard's cursor while it is up, for the walker.
+    pub fn typing(&self) -> String {
+        match self.step {
+            Step::Rename => self.keyboard.digest(),
+            _ => String::new(),
+        }
+    }
+
+    /// The focused place when it is a memory card, which can be renamed.
+    fn cur_card<'c>(&self, c: &'c Ctx) -> Option<&'c PlaceSaves> {
+        self.cur_place(c).filter(|p| !p.internal)
     }
 
     pub fn nav(&mut self, c: &Ctx, now: Instant, action: &str, out: &mut Acts) {
@@ -382,8 +401,27 @@ impl Saves {
             } else if action == "accept" && self.cur_save(c).is_some_and(|s| !s.in_use) {
                 self.step = Step::Actions;
                 self.sheet.jump(0);
+            } else if action == "x"
+                && let Some(p) = self.cur_card(c)
+            {
+                self.keyboard = Keyboard::new(&p.name, zircon_console::CARD_NAME_MAX);
+                self.step = Step::Rename;
             } else if action == "back" {
                 act(out, "close", "");
+            }
+            return;
+        }
+        if self.step == Step::Rename {
+            match self.keyboard.nav(action) {
+                Typed::Going => {}
+                Typed::Cancelled => self.step = Step::Browse,
+                Typed::Done(name) => {
+                    if let Some(p) = self.cur_card(c).filter(|p| p.name != name) {
+                        let arg = serde_json::json!({"place": p.tag, "name": name});
+                        act(out, "rename-card", &arg.to_string());
+                    }
+                    self.step = Step::Browse;
+                }
             }
             return;
         }
@@ -576,7 +614,11 @@ impl Saves {
             ));
         }
         let content = layers_sized(bw, bh, rows_l);
-        let keys = [("\u{2190}\u{2192}", "Place"), ("A", a_label), ("B", "Back")];
+        let mut keys = vec![("\u{2190}\u{2192}", "Place"), ("A", a_label)];
+        if self.cur_card(c).is_some() {
+            keys.push(("X", "Rename card"));
+        }
+        keys.push(("B", "Back"));
         let screen = settings_frame(
             cx,
             "Save manager",
@@ -596,6 +638,13 @@ impl Saves {
             return screen;
         };
         let t = &cx.look;
+        if self.sheet_step() == Step::Rename {
+            return layers(vec![
+                screen,
+                at(0.0, 0.0, rect(cx.w, cx.h, 0.0, t.scrim)),
+                self.keyboard.view(cx, "Name this memory card"),
+            ]);
+        }
         let rows: Vec<Row> = self.sheet_items(c).into_iter().map(|i| i.0).collect();
         let note = self.sheet_note(c);
         let w = 1040.0 * u;

@@ -133,27 +133,39 @@ pub struct CardOut {
 }
 
 impl CardOut {
-    /// The choices and what each does (`act` names).
-    const CHOICES: [(&'static str, &'static str); 2] = [
-        ("Save to internal memory", "internal"),
-        ("Quit game", "quit"),
+    /// The choices: the row, its icon and what it does (`act` names).
+    const CHOICES: [(&'static str, &'static str, &'static str); 2] = [
+        ("Save to internal memory", "console", "internal"),
+        ("Quit game", "quit", "quit"),
     ];
 
-    fn rows() -> Vec<Row> {
-        Self::CHOICES.iter().map(|(l, _)| Row::new(*l)).collect()
+    /// Those offered: internal memory only while games may save there.
+    fn choices(c: &Ctx) -> &'static [(&'static str, &'static str, &'static str)] {
+        if c.settings.internal_saves == "off" {
+            &Self::CHOICES[1..]
+        } else {
+            &Self::CHOICES
+        }
+    }
+
+    fn rows(c: &Ctx) -> Vec<Row> {
+        Self::choices(c)
+            .iter()
+            .map(|(l, i, _)| Row::new(*l).icon(i))
+            .collect()
     }
 
     #[cfg(feature = "walk")]
     /// The focused row's text (what the walker's state key names).
-    pub fn label(&self) -> String {
-        Self::CHOICES
+    pub fn label(&self, c: &Ctx) -> String {
+        Self::choices(c)
             .get(self.list.current)
             .map_or(String::new(), |x| x.0.to_string())
     }
 
-    pub fn nav(&mut self, now: Instant, action: &str, out: &mut Acts) {
-        if let Nav::Chosen(i) = self.list.nav(&Self::rows(), action, now) {
-            act(out, Self::CHOICES[i].1, "");
+    pub fn nav(&mut self, c: &Ctx, now: Instant, action: &str, out: &mut Acts) {
+        if let Nav::Chosen(i) = self.list.nav(&Self::rows(c), action, now) {
+            act(out, Self::choices(c)[i].2, "");
         }
     }
 
@@ -172,16 +184,15 @@ impl CardOut {
         let t = &cx.look;
         let mut d = Dlg::new(cx, 1040.0, Some("card"), &Self::title(c));
         d.para(
-            "The game is paused. Put the card back (or another one) to carry on, or keep this game's saves on the console for now. If you quit, the saves wait on the console until a card is back.",
+            if Self::choices(c).len() > 1 {
+                "The game is paused. Put the card back (or another one) to carry on, or keep this game's saves on the console for now. If you quit, the saves wait on the console until a card is back."
+            } else {
+                "The game is paused. Put the card back (or another one) to carry on. If you quit, the saves wait on the console until a card is back."
+            },
             t.text_soft,
         );
         d.gap(10.0);
-        let rows: Vec<Row> = Self::rows()
-            .into_iter()
-            .zip(["console", "quit"])
-            .map(|(r, i)| r.icon(i))
-            .collect();
-        d.rows(&rows, &self.list);
+        d.rows(&Self::rows(c), &self.list);
         d.finish(&[("A", "Choose")])
     }
 }

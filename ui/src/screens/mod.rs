@@ -8,6 +8,7 @@ use std::time::Instant;
 pub mod controls;
 pub mod firstrun;
 pub mod home;
+pub mod keyboard;
 pub mod saves;
 pub mod settings;
 pub mod simple;

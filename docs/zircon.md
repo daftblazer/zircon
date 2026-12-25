@@ -107,7 +107,7 @@ after 180 s without one. Pause stops the game's processes (`SIGSTOP`, found by a
 because Wine starts its programs in sessions of their own) and syncs its saves; quit is
 "Quitting a game" below; reset is quit and start again. A game that exits with status 0
 by itself ended normally (the player chose Quit in the game). The default card is used: the first
-inserted, else internal memory.
+inserted, else internal memory. Such a game can't ask which card to use.
 
 A launch entry with `protocol = 0` speaks the console protocol (`docs/console-protocol.md`):
 Zircon starts it with `--game-dir --save-dir --cache-dir --config --control` and
@@ -186,13 +186,24 @@ before anything is read). A game's `saved` is written to the card once the game 
 (`SAVE_QUIET`), and while saves keep coming at most once per 30 s (`SAVE_MAX_INTERVAL`); staging
 is on the console's disk, so a delayed write loses nothing. The card is written at once when the
 dock opens or any other input arrives, when the game quits or crashes, when a slot gives up
-its card, and before a card picker's answer is applied. Plain games sync when the
+its card, and before the answer to a game's card question is applied. Plain games sync when the
 game is paused and when it ends. Internal memory is a card that is always there.
 Pulling a card mid-game pauses the game until a card is back or the player chooses internal
 memory; saves that can't be written stay on the console (staging is marked unsynced) and are
 written when the card returns. With one card inserted (or none) a game's `choose_card` is answered
-at once; with several, one picker is shown. Card slots 2 and up (several players) work as in the
+at once; with several the game asks the person itself (`cards`, `pick_card`), and the loading
+screen steps aside if it does so before `ready`. Card slots 2 and up (several players) work as in the
 protocol document.
+
+**Internal storage off** (Settings > System): internal memory is no place for a game's saves. It is
+left out of the lists games get and of the question after a card was pulled, and a game started
+without a card is installed, then waits on the home screen and starts when a card goes in. The save
+manager still shows internal memory, so what is there can be moved to a card. Reinstalling the
+system erases internal memory; that is what the setting is for.
+
+**Renaming a card:** X on a card in the save manager opens the on-screen keyboard
+(`ui/src/screens/keyboard.rs`). The name goes into the card's `card.toml` (24 characters at most,
+everything else in the file stays) and is what games show.
 
 ### Memory cards are btrfs, saves keep their history
 
@@ -493,7 +504,7 @@ the panel (Left and Right change a value, B goes back to the rows).
 The dock does **not pause the game**, as SteamOS's quick menu does not: Display and Performance
 changes are seen on the running game. Only what needs the shell's full screens pauses it; Back from
 those screens resumes the game. After a sleep the game goes on by itself. A pulled memory card
-pauses the game under one question (Save to internal memory / Quit game); a card put back
+pauses the game under one question (Save to internal memory, unless that is off / Quit game); a card put back
 answers it.
 
 | Row | What it does |

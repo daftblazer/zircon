@@ -440,6 +440,21 @@ fn scenarios() -> Vec<Scenario> {
                 none,
             )
         },
+        // A memory card: X in the save manager names it, on the on-screen keyboard.
+        Scenario {
+            max_depth: 9,
+            ..s(
+                "cardname",
+                |fx| {
+                    first_boot_done(fx);
+                    write(
+                        &fx.media.join("card/card.toml"),
+                        "format = 1\nid = \"0d4f2c1a-0000-4000-8000-000000000001\"\nname = \"Walk Card\"\n",
+                    );
+                },
+                none,
+            )
+        },
         // A card from the old format and two plain USB drives in the media folder: the save
         // manager's last column offers to format them.
         Scenario {

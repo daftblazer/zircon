@@ -57,6 +57,7 @@ fn stepping(text: &str) -> String {
 
 const APPEARANCES: [(&str, &str); 2] = [("dark", "Dark"), ("light", "Light")];
 const STARTUP_MODES: [(&str, &str); 2] = [("play", "Play it"), ("show", "Show it")];
+const INTERNAL: [(&str, &str); 2] = [("on", "On"), ("off", "Off")];
 const POLICIES: [(&str, &str); 3] = [("auto", "Automatic"), ("ask", "Ask"), ("off", "Off")];
 
 fn name_of<'a>(list: &[(&'a str, &'a str)], id: &str) -> &'a str {
@@ -113,6 +114,7 @@ impl Settings {
             .find(|a| a.id == info.accent)
             .unwrap_or(&ACCENTS[0]);
         let startup = name_of(&STARTUP_MODES, &info.startup_disc);
+        let internal = name_of(&INTERNAL, &info.internal_saves);
         let policy = name_of(&POLICIES, &info.updates);
         let language = info
             .languages
@@ -187,10 +189,17 @@ impl Settings {
                     )
                     .act("startup-disc"),
                     entry(
+                        "Internal storage",
+                        "console",
+                        &stepping(internal),
+                        "Whether games may also save on the console. Reinstalling the system erases those saves.",
+                    )
+                    .act("internal-saves"),
+                    entry(
                         "Save manager",
                         "saves",
                         "\u{203a}",
-                        "Copy, move, delete and restore saves. Format memory cards.",
+                        "Copy, move, delete and restore saves. Name and format memory cards.",
                     )
                     .act("open-saves"),
                     entry(
@@ -385,6 +394,7 @@ impl Settings {
                 info.accent.clone(),
             ),
             "startup-disc" => (ids(&STARTUP_MODES), info.startup_disc.clone()),
+            "internal-saves" => (ids(&INTERNAL), info.internal_saves.clone()),
             _ => return None,
         })
     }

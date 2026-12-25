@@ -308,5 +308,8 @@ the current state at any time after `nd_init` (from the config until the first m
 case ND_CMD_DEVICE: use_graphics(nd_device()->mode == ND_MODE_SAVER ? &low : &high); break;
 ```
 
+`zircon game run ... --protocol` can play the player's part while a game is made: `device battery`,
+`device fast docked 1920x1080@60` or `device mains console` send that state.
+
 `NdDevice` has the fields `handheld`, `power`, `docked`, `width`, `height`, `refresh` and `mode`. A game
 run standalone gets the config's defaults.

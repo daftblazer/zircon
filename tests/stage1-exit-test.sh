@@ -48,6 +48,14 @@ run --script 'expect saved 12s; quit' >"$WORK/3.log"
 check "unsolicited saved arrived" [ $? = 0 ]
 check "autosave wrote 10" [ "$(counter)" = 10 ]
 
+echo "== power and dock: the game follows, and still knows after a reset"
+"$ND" game run "$GAME" test-game --protocol --save-dir "$SAVE" --run-dir "$WORK/run" --windowed \
+    --script 'device battery 1920x1080@120; wait 0.5; device fast docked 1280x720@60; wait 0.5; reset; expect ready; quit' >"$WORK/device.log" 2>&1
+check "session passes" [ $? = 0 ]
+check "starts as a console on mains power" grep -q 'device: full, mains, console, 0x0 at 0 Hz' "$WORK/device.log"
+check "on battery it saves power" grep -q 'device: saver, battery, handheld, 1920x1080 at 120 Hz' "$WORK/device.log"
+check "docked with a strong charger: full, also after the reset" [ "$(grep -c 'device: full, fast, handheld, docked, 1280x720 at 60 Hz' "$WORK/device.log")" = 2 ]
+
 echo "== console crash: control socket closes, game saves and exits"
 rm -rf "$SAVE"
 run --script 'wait 1.5; close' >"$WORK/4.log"

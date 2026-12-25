@@ -64,7 +64,7 @@ run rm -rf $M/cart; wait 1
 press start; wait 0.6; press a; wait 1
 shot $SHOTS/09-settings.png
 press down; press down; press down; press down; press a; wait 0.8
-press down; press down; press down; press a; wait 1.2
+press down; press down; press down; press down; press a; wait 1.2
 press right; press a; wait 0.5; press a; wait 0.5; press a; wait 1.2
 shot $SHOTS/10-copied.png
 press b; wait 0.8

@@ -981,6 +981,17 @@ pub fn unsynced(base: &Path) -> Vec<Staging> {
     out
 }
 
+/// Writes a new name into the `card.toml` at `root`, keeping everything else in it.
+pub fn rename_card(root: &Path, name: &str) -> io::Result<()> {
+    let path = root.join("card.toml");
+    let mut card: toml::Table = fs::read_to_string(&path)?
+        .parse()
+        .map_err(io::Error::other)?;
+    card.insert("name".into(), name.into());
+    write_atomic(&path, card.to_string().as_bytes())?;
+    syncfs(root)
+}
+
 /// The console's internal memory card at `root`, created on first use.
 pub fn internal_card(root: &Path) -> io::Result<SaveLocation> {
     fs::create_dir_all(root)?;

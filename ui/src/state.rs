@@ -28,6 +28,8 @@ pub struct SettingsInfo {
     pub appearance: String,
     pub accent: String,
     pub startup_disc: String,
+    /// Whether games may save to internal memory: `on` or `off`.
+    pub internal_saves: String,
     pub timezone: String,
     pub language: String,
     pub languages: Vec<LanguageChoice>,
@@ -180,6 +182,7 @@ impl Ctx {
                 appearance: "dark".into(),
                 accent: "white".into(),
                 startup_disc: "play".into(),
+                internal_saves: "on".into(),
                 language: "english".into(),
                 ..SettingsInfo::default()
             },

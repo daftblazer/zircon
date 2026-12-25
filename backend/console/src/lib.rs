@@ -174,6 +174,8 @@ pub enum Ui {
         accent: String,
         /// What a disc that is in at start-up does: `play` or `show` (on the home screen).
         startup_disc: String,
+        /// `on` or `off` (see [`INTERNAL_SAVES`]).
+        internal_saves: String,
         /// The console's language (a Steam API language name) and every one to choose from.
         language: String,
         languages: Vec<LanguageChoice>,
@@ -487,6 +489,13 @@ pub enum Input {
     SetAccent(String),
     /// Settings > Disc in at start-up: `play` or `show` (answered with `Ui::Settings`).
     SetStartupDisc(String),
+    /// Settings > System > Internal storage: one of [`INTERNAL_SAVES`].
+    SetInternalSaves(String),
+    /// Save manager: a new name for the memory card `place` (its tag).
+    RenameCard {
+        place: String,
+        name: String,
+    },
     /// The home screen's A on the game or disc still in the drive: play it again.
     PlayDisc,
     /// The home screen's B while it asks for the next disc of a set: not now. What is installed
@@ -749,6 +758,7 @@ pub struct Console {
     accent: String,
     /// `play` or `show`: what a disc that is in at start-up does (`<data>/console.toml`).
     startup_disc: String,
+    internal_saves: String,
     /// The media that were already there at start-up are being read: nothing is shown yet.
     scanning: bool,
     /// The disc found during the start-up scan, started when the scan ends.
@@ -818,6 +828,8 @@ struct ConsoleSettings {
     accent: String,
     #[serde(default = "default_startup_disc")]
     startup_disc: String,
+    #[serde(default = "default_internal_saves")]
+    internal_saves: String,
     /// The volume the player set (percent), put back at start-up.
     #[serde(default)]
     volume: Option<u8>,
@@ -841,6 +853,14 @@ pub const ACCENTS: [&str; 9] = [
 ];
 /// What a disc that is in at start-up does: start the game, or wait on the home screen.
 pub const STARTUP_DISCS: [&str; 2] = ["play", "show"];
+
+/// Whether games may save to the console's own storage. Off: only to memory cards, and a game
+/// without one waits for it.
+pub const INTERNAL_SAVES: [&str; 2] = ["on", "off"];
+
+fn default_internal_saves() -> String {
+    INTERNAL_SAVES[0].into()
+}
 
 fn default_appearance() -> String {
     APPEARANCES[0].into()
@@ -876,6 +896,7 @@ impl Default for ConsoleSettings {
             appearance: default_appearance(),
             accent: default_accent(),
             startup_disc: default_startup_disc(),
+            internal_saves: default_internal_saves(),
             volume: None,
             channels: None,
             update_pin: None,
@@ -934,6 +955,7 @@ pub async fn run(
     let appearance = known_or_first(settings.appearance, &APPEARANCES);
     let accent = known_or_first(settings.accent, &ACCENTS);
     let startup_disc = known_or_first(settings.startup_disc, &STARTUP_DISCS);
+    let internal_saves = known_or_first(settings.internal_saves, &INTERNAL_SAVES);
     let update_source = settings.update_source;
     let update_pin = settings.update_pin;
     // Off the appliance there are no cards that come late, unless the settings know of one.
@@ -966,6 +988,7 @@ pub async fn run(
         appearance,
         accent,
         startup_disc,
+        internal_saves,
         scanning: true,
         after_scan: None,
         card_in: settings.card_in,
@@ -1716,6 +1739,7 @@ impl Console {
     }
 
     async fn start(&mut self, m: Medium) {
+        self.after_card = None;
         // The game counts as playing once its core sends `ready` (see `on_core`).
         match self.try_start(&m).await {
             Ok(Some(game)) => self.game = Some(game),
@@ -1855,7 +1879,17 @@ impl Console {
             return Err(format!("This game's program can't be started: {e}"));
         }
 
-        // Where its saves go: the first inserted card, else internal memory.
+        // Where its saves go: the first inserted card, else internal memory. With that turned off
+        // the disc waits on the home screen, and starts when a card goes in.
+        if self.cards.is_empty() && !self.saves_inside() {
+            self.after_card = Some(m.clone());
+            self.send(self.insert_screen()).await;
+            self.send(Ui::Info {
+                message: "Insert a memory card to play".into(),
+            })
+            .await;
+            return Ok(None);
+        }
         let location = if let Some(card) = self.cards.first() {
             Self::card_location(card)
         } else {
@@ -2180,6 +2214,12 @@ impl Console {
                 return self.set_look(v, |c| &mut c.appearance, &APPEARANCES).await;
             }
             Input::SetAccent(v) => return self.set_look(v, |c| &mut c.accent, &ACCENTS).await,
+            Input::SetInternalSaves(v) => {
+                self.set_look(v, |c| &mut c.internal_saves, &INTERNAL_SAVES)
+                    .await;
+                return self.refresh_picker().await;
+            }
+            Input::RenameCard { place, name } => return self.rename_card(&place, &name).await,
             Input::SetStartupDisc(v) => {
                 return self
                     .set_look(v, |c| &mut c.startup_disc, &STARTUP_DISCS)
@@ -2239,7 +2279,12 @@ impl Console {
             Input::Resume => {
                 if g.card_out() {
                     self.send(Ui::Info {
-                        message: "Insert a memory card, or choose Save to internal memory".into(),
+                        message: if self.internal_saves == "on" {
+                            "Insert a memory card, or choose Save to internal memory"
+                        } else {
+                            "Insert a memory card"
+                        }
+                        .into(),
                     })
                     .await;
                 } else {
@@ -2251,6 +2296,7 @@ impl Console {
                     let _ = g.session.send(Command::Reset).await;
                 }
             }
+            Input::SaveToInternal if self.internal_saves != "on" => {}
             Input::SaveToInternal => {
                 if let Some(i) = g.slots.iter().position(|s| s.pulled) {
                     let in_use = g
@@ -2310,6 +2356,8 @@ impl Console {
             | Input::SetAppearance(_)
             | Input::SetAccent(_)
             | Input::SetStartupDisc(_)
+            | Input::SetInternalSaves(_)
+            | Input::RenameCard { .. }
             | Input::PlayDisc
             | Input::NotNow
             | Input::EjectDisc
@@ -2415,9 +2463,22 @@ impl Console {
 }
 
 impl Console {
+    /// Whether games may save to internal memory (Settings > System > Internal storage).
+    fn saves_inside(&self) -> bool {
+        self.internal_saves == "on"
+    }
+
     /// Where a game could save right now: the inserted cards in insertion order, then internal
-    /// memory.
+    /// memory unless it is turned off.
     fn save_places(&self) -> Vec<SaveLocation> {
+        let mut places = self.all_places();
+        places.retain(|l| l.kind != LocationKind::Internal || self.saves_inside());
+        places
+    }
+
+    /// Every place with saves, for the save manager: internal memory is always one, so what is
+    /// there can be moved to a card.
+    fn all_places(&self) -> Vec<SaveLocation> {
         let mut places: Vec<SaveLocation> = self.cards.iter().map(Self::card_location).collect();
         if let Ok(internal) = self.internal() {
             places.push(internal);
@@ -2542,7 +2603,7 @@ impl Console {
     /// slot's first card) and answers the game. `None`: the player cancelled; for slot 2 and up
     /// the slot then has no card.
     async fn resolve_card(&mut self, slot: u8, purpose: CardPurpose, place: Option<SaveLocation>) {
-        let places = self.save_places();
+        let places = self.all_places();
         let base = self.staging_base();
         let Some(g) = self.game.as_mut() else { return };
         g.picker = None;
@@ -2656,7 +2717,7 @@ impl Console {
     async fn show_saves(&mut self) {
         let running = self.game.as_ref().map(|g| g.cart_id().to_string());
         let places = self
-            .save_places()
+            .all_places()
             .iter()
             .map(|l| PlaceSaves {
                 tag: l.tag(),
@@ -2725,6 +2786,45 @@ impl Console {
         self.send(Ui::SaveManager { places, drives }).await;
     }
 
+    /// Gives a memory card a new name: on the card, in every list and in the running game's
+    /// question.
+    async fn rename_card(&mut self, place: &str, name: &str) {
+        let name = card_name(name);
+        let card = self
+            .cards
+            .iter_mut()
+            .find(|c| Self::card_location(c).tag() == place);
+        let result = match (card, name) {
+            (_, None) => Err("a card needs a name".to_string()),
+            (None, _) => Err("that memory card is gone".to_string()),
+            (Some(c), Some(name)) => zircon_saves::rename_card(&c.root, &name)
+                .map(|()| c.manifest.name = name)
+                .map_err(|e| plain_error(&e)),
+        };
+        if let Err(e) = result {
+            self.send(Ui::Info {
+                message: format!("The card couldn't be renamed: {e}"),
+            })
+            .await;
+            return self.show_saves().await;
+        }
+        let places = self.all_places();
+        if let Some(g) = self.game.as_mut() {
+            for s in &mut g.slots {
+                if s.location.as_ref().is_some_and(|l| l.tag() == place) {
+                    s.location = places.iter().find(|l| l.tag() == place).cloned();
+                    s.card_name = s.location.as_ref().map(location_name).unwrap_or_default();
+                }
+            }
+        }
+        self.send(Ui::Card {
+            card: self.card_status(),
+        })
+        .await;
+        self.refresh_picker().await;
+        self.show_saves().await;
+    }
+
     async fn save_op(&mut self, op: SaveOp, cart_id: &str, from: &str, to: Option<&str>) {
         if self.game.as_ref().is_some_and(|g| g.cart_id() == cart_id) {
             self.send(Ui::Info {
@@ -2733,7 +2833,7 @@ impl Console {
             .await;
             return self.show_saves().await;
         }
-        let places = self.save_places();
+        let places = self.all_places();
         let find = |tag: &str| places.iter().find(|l| l.tag() == tag).cloned();
         if op == SaveOp::Restore {
             let result = match (find(from), to) {
@@ -2802,6 +2902,7 @@ impl Console {
             appearance: self.appearance.clone(),
             accent: self.accent.clone(),
             startup_disc: self.startup_disc.clone(),
+            internal_saves: self.internal_saves.clone(),
             timezone: self.timezone.clone(),
             language: self.language.clone(),
             languages: language::LANGUAGES
@@ -2847,6 +2948,7 @@ impl Console {
             appearance: self.appearance.clone(),
             accent: self.accent.clone(),
             startup_disc: self.startup_disc.clone(),
+            internal_saves: self.internal_saves.clone(),
             volume: self.volume,
             channels: self.channels.clone(),
             update_pin: self.update_pin.clone(),
@@ -3425,6 +3527,17 @@ impl Console {
     }
 }
 
+/// The longest name a card can be given here, in characters (it has to fit the lists).
+pub const CARD_NAME_MAX: usize = 24;
+
+/// A name as typed, made fit for a card: one line, no spaces around it. `None`: nothing left.
+fn card_name(typed: &str) -> Option<String> {
+    let name: String = typed.chars().filter(|c| !c.is_control()).collect();
+    let name: String = name.trim().chars().take(CARD_NAME_MAX).collect();
+    let name = name.trim_end().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
 fn location_name(l: &SaveLocation) -> String {
     match &l.kind {
         LocationKind::Card { name, .. } | LocationKind::DevFolder { name, .. } => name.clone(),
@@ -3990,6 +4103,92 @@ mod disc_tests {
             vec![test_disc(&dir.join("disc"))]
         });
         assert!(matches!(next(&mut r).await, Ui::Loading { .. }));
+    }
+
+    #[tokio::test]
+    async fn without_internal_storage_a_game_waits_for_a_card() {
+        let mut r = start_state(
+            false,
+            "card_in = false\ninternal_saves = \"off\"\n",
+            |dir| vec![test_disc(&dir.join("disc"))],
+        );
+        // It is installed, then the disc is on the home screen and the player is told why it
+        // doesn't start.
+        loop {
+            match next(&mut r).await {
+                Ui::Loading { .. } | Ui::Installing { .. } => {}
+                Ui::InsertScreen { disc: Some(_), .. } => break,
+                u => panic!("the home screen expected, not {u:?}"),
+            }
+        }
+        let told = async {
+            loop {
+                if let Ui::Info { message } = r.ui.recv().await.expect("console running") {
+                    return message;
+                }
+            }
+        };
+        assert_eq!(told.await, "Insert a memory card to play");
+        // A card goes in: it starts by itself, and saves there.
+        let card = r._dir.path().join("card");
+        r.media.send(memory_card(&card)).await.unwrap();
+        assert!(matches!(next(&mut r).await, Ui::Loading { .. }));
+    }
+
+    #[tokio::test]
+    async fn internal_storage_is_a_setting_and_stays_in_the_save_manager() {
+        let mut r = start();
+        assert!(matches!(next(&mut r).await, Ui::InsertScreen { .. }));
+        r._input
+            .send(Input::SetInternalSaves("off".into()))
+            .await
+            .unwrap();
+        assert!(
+            matches!(next(&mut r).await, Ui::Settings { internal_saves, .. } if internal_saves == "off")
+        );
+        assert!(stored(&r).contains("internal_saves = \"off\""));
+        // Saves already there can still be moved to a card.
+        r._input.send(Input::OpenSaveManager).await.unwrap();
+        assert!(
+            matches!(next(&mut r).await, Ui::SaveManager { places, .. } if places.len() == 1 && places[0].internal)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_memory_card_gets_a_new_name() {
+        let mut r = start();
+        assert!(matches!(next(&mut r).await, Ui::InsertScreen { .. }));
+        let root = r._dir.path().join("card");
+        let ev = memory_card(&root);
+        // Something a newer console wrote stays.
+        let path = root.join("card.toml");
+        let old = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{old}colour = \"blue\"\n")).unwrap();
+        r.media.send(ev).await.unwrap();
+        let tag = "card:0f8fad5b-d9cb-469f-a165-70867728950e";
+        let rename = |name: &str| Input::RenameCard {
+            place: tag.into(),
+            name: name.into(),
+        };
+        let name_now = |u: Ui| match u {
+            Ui::SaveManager { places, .. } => {
+                places.iter().find(|p| p.tag == tag).unwrap().name.clone()
+            }
+            u => panic!("save manager expected, not {u:?}"),
+        };
+        r._input.send(rename("  Anna's Card\n")).await.unwrap();
+        assert_eq!(name_now(next(&mut r).await), "Anna's Card");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("Anna's Card") && text.contains("colour"),
+            "{text}"
+        );
+        assert!(text.contains("0f8fad5b"), "{text}");
+        // Nothing but spaces isn't a name; a long one is cut to what the lists can show.
+        r._input.send(rename("   ")).await.unwrap();
+        assert_eq!(name_now(next(&mut r).await), "Anna's Card");
+        r._input.send(rename(&"x".repeat(99))).await.unwrap();
+        assert_eq!(name_now(next(&mut r).await).len(), CARD_NAME_MAX);
     }
 
     #[tokio::test]

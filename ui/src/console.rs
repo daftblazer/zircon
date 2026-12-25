@@ -252,6 +252,14 @@ pub fn input_for(name: &str, arg: &str) -> Option<Input> {
         "appearance" => Input::SetAppearance(arg_s()),
         "accent" => Input::SetAccent(arg_s()),
         "startup-disc" => Input::SetStartupDisc(arg_s()),
+        "internal-saves" => Input::SetInternalSaves(arg_s()),
+        "rename-card" => {
+            let v = json();
+            Input::RenameCard {
+                place: field(&v, "place"),
+                name: field(&v, "name"),
+            }
+        }
         "play-disc" => Input::PlayDisc,
         "not-now" => Input::NotNow,
         "eject-disc" => Input::EjectDisc,

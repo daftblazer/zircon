@@ -1550,6 +1550,7 @@ impl App {
                 appearance,
                 accent,
                 startup_disc,
+                internal_saves,
                 timezone,
                 language,
                 languages,
@@ -1563,6 +1564,7 @@ impl App {
                     appearance,
                     accent,
                     startup_disc,
+                    internal_saves,
                     timezone,
                     language,
                     languages,
@@ -1725,7 +1727,7 @@ impl App {
         match &mut self.scene {
             Scene::Boot(_) => crate::screens::act(&mut out, "boot-done", ""),
             Scene::Insert(s) => s.nav(c, &mut self.memory, now, action, &mut out),
-            Scene::CardOut(s) => s.nav(now, action, &mut out),
+            Scene::CardOut(s) => s.nav(c, now, action, &mut out),
             Scene::Saves(s) => s.nav(c, now, action, &mut out),
             Scene::Settings(s) => s.nav(c, &mut self.memory, now, action, &mut out),
             Scene::Storage(s) => s.nav(c, now, action, &mut out),
@@ -2164,7 +2166,7 @@ impl App {
                 let l = s.digest(c);
                 (s.current, l)
             }
-            Scene::CardOut(s) => (s.list.current, s.label()),
+            Scene::CardOut(s) => (s.list.current, s.label(c)),
             Scene::Storage(s) => (s.list.current, s.label(c)),
             Scene::Settings(s) => (s.list.current, s.label(c)),
             Scene::Controls(s) => (s.list.current, s.label(c)),
@@ -2194,8 +2196,13 @@ impl App {
     pub fn digest(&self) -> String {
         let extra = match &self.scene {
             Scene::Saves(s) => format!(
-                "{}/{}/{}/{:?}/{}",
-                s.place, s.save, s.drive, s.step, s.sheet.current
+                "{}/{}/{}/{:?}/{}/{}",
+                s.place,
+                s.save,
+                s.drive,
+                s.step,
+                s.sheet.current,
+                s.typing()
             ),
             Scene::Settings(s) => s.page.clone(),
             Scene::Storage(s) => format!("{:?}", s.confirming),
@@ -2271,14 +2278,6 @@ impl App {
     pub fn settle(&mut self) {
         self.now += std::time::Duration::from_millis(600);
         self.fading = None;
-    }
-
-    #[cfg(feature = "walk")]
-    /// The console says something (the motion strips drive the clock by hand, so this does not go
-    /// through `update`, which reads the real one).
-    pub fn walk_ui(&mut self, ui: Ui) {
-        let _ = self.apply_ui(ui);
-        self.sync_scene();
     }
 
     #[cfg(feature = "walk")]

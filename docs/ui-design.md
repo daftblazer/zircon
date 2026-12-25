@@ -76,9 +76,12 @@ All sizes are in units of a 1080-high screen (`u = height / 1080`).
 - **Saves:** the sidebar lists Internal and the cards, each with its free space and a thin
   usage meter; the pane lists that device's games as tall rows (art 84 u, radius 16; name;
   "when · size" under it).
-- **Dialogs** ("Keep this display mode?", "Card A was taken out", the card picker, update
+- **Dialogs** ("Keep this display mode?", "Card A was taken out", update
   questions): a centred glass pane about 1040 u wide over the dimmed screen: title, one or
   two lines, a meter if something counts down, then rows or buttons, hints at the bottom right.
+- **On-screen keyboard** (naming a memory card): a dialog with the text field, four rows of ten
+  square keys (92 u) and a row of wide keys (Shift, Space, Delete, Done). The focus plate glides
+  from key to key. X deletes, B leaves without a change.
 - **In-game panel (Guide):** a glass pane 660 u wide at the right edge, full height inside the
   safe margin; the game keeps running at its left. Head: the game's art (88 u), title, where
   saves go, the clock; a hairline. Rows with icon, name and current value: Display, Performance
