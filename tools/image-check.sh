@@ -48,7 +48,7 @@ check "device tree: USB port is a device" sh -c "awk '/usb@a600000 \{/{f=1} f&&/
 check "device tree: crash log area" grep -q 'compatible = "ramoops"' "$tmp/dts"
 check "audio DSP firmware" sh -c "[ -s $tmp/root/lib/firmware/qcom/sm8550/retroidpocket/rp6/adsp.mbn ] && [ -s $tmp/root/lib/firmware/qcom/sm8550/retroidpocket/rp6/adsp_dtb.mbn ]"
 check "sound: speaker tuning and topology" sh -c "[ -s $tmp/root/lib/firmware/qcom/sm8550/retroidpocket/rp6/aw883xx_acf.bin ] && [ -s $tmp/root/lib/firmware/qcom/sm8550/AYN-Odin2-tplg.bin ]"
-check "sound service" sh -c "[ -x $tmp/root/usr/bin/pipewire ] && [ -x $tmp/root/usr/bin/wireplumber ] && [ -s $tmp/root/usr/share/alsa/ucm2/conf.d/sm8550/HiFi.conf ]"
+check "sound service" sh -c "[ -x $tmp/root/usr/bin/pipewire ] && [ -x $tmp/root/usr/bin/wireplumber ] && [ -s $tmp/root/usr/share/alsa/ucm2/conf.d/sm8550/HiFi.conf ] && [ -L $tmp/root/etc/alsa/conf.d/99-pipewire-default.conf ]"
 check "graphics firmware" sh -c "[ -s $tmp/root/lib/firmware/qcom/a740_sqe.fw ] && [ -s $tmp/root/lib/firmware/qcom/gmu_gen70200.bin ] && [ -s $tmp/root/lib/firmware/qcom/sm8550/a740_zap.mbn ]"
 check "Vulkan driver" sh -c "[ -s $tmp/root/usr/lib/libvulkan_freedreno.so ] && ls $tmp/root/usr/share/vulkan/icd.d/*freedreno* "
 check "no build machine paths in the startup program" sh -c "! grep -aqE '/home/|/mnt/' $tmp/root/usr/bin/shard-init"
