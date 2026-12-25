@@ -3,12 +3,12 @@
 set -e
 to=$1/lib/firmware/qcom/sm8550/retroidpocket/rp6
 mkdir -p "$to"
-for f in adsp.mbn adsp_dtb.mbn adspr.jsn adsps.jsn adspua.jsn battmgr.jsn; do
+for f in adsp.mbn adsp_dtb.mbn adspr.jsn adsps.jsn adspua.jsn battmgr.jsn aw883xx_acf.bin; do
 	[ -s "$SHARD_FW/$f" ] || { echo "firmware missing: $f (looked in SHARD_FW)" >&2; exit 1; }
 	cp "$SHARD_FW/$f" "$to/"
 done
-# The graphics chip's, from linux-firmware (the paths are the same there).
-for f in qcom/a740_sqe.fw qcom/gmu_gen70200.bin qcom/sm8550/a740_zap.mbn; do
+# The graphics chip's from linux-firmware (same paths there); the audio DSP's plan (topology) from ArmadaOS.
+for f in qcom/a740_sqe.fw qcom/gmu_gen70200.bin qcom/sm8550/a740_zap.mbn qcom/sm8550/AYN-Odin2-tplg.bin; do
 	[ -s "$SHARD_FW/$f" ] || { echo "firmware missing: $f (looked in SHARD_FW)" >&2; exit 1; }
 	install -Dm644 "$SHARD_FW/$f" "$1/lib/firmware/$f"
 done

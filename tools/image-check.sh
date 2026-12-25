@@ -47,6 +47,7 @@ check "a shell, and timeout for the USB link" sh -c "[ -L $tmp/root/bin/sh ] && 
 check "device tree: USB port is a device" sh -c "awk '/usb@a600000 \{/{f=1} f&&/dr_mode/{print;exit}' $tmp/dts | grep -q peripheral"
 check "device tree: crash log area" grep -q 'compatible = "ramoops"' "$tmp/dts"
 check "audio DSP firmware" sh -c "[ -s $tmp/root/lib/firmware/qcom/sm8550/retroidpocket/rp6/adsp.mbn ] && [ -s $tmp/root/lib/firmware/qcom/sm8550/retroidpocket/rp6/adsp_dtb.mbn ]"
+check "sound: speaker tuning and topology" sh -c "[ -s $tmp/root/lib/firmware/qcom/sm8550/retroidpocket/rp6/aw883xx_acf.bin ] && [ -s $tmp/root/lib/firmware/qcom/sm8550/AYN-Odin2-tplg.bin ]"
 check "graphics firmware" sh -c "[ -s $tmp/root/lib/firmware/qcom/a740_sqe.fw ] && [ -s $tmp/root/lib/firmware/qcom/gmu_gen70200.bin ] && [ -s $tmp/root/lib/firmware/qcom/sm8550/a740_zap.mbn ]"
 check "Vulkan driver" sh -c "[ -s $tmp/root/usr/lib/libvulkan_freedreno.so ] && ls $tmp/root/usr/share/vulkan/icd.d/*freedreno* "
 check "no build machine paths in the startup program" sh -c "! grep -aqE '/home/|/mnt/' $tmp/root/usr/bin/shard-init"

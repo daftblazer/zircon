@@ -116,7 +116,7 @@ fn main() {
             Some(link::Wish::Off) => power_off("asked by the PC", log_ready, picture_at),
             Some(link::Wish::Reboot(reason)) => restart(reason.as_deref(), log_ready, picture_at),
             Some(link::Wish::Kexec) => {
-                finish("starting a new kernel", log_ready, picture_at);
+                finish("starting a new kernel", false, log_ready, picture_at);
                 unsafe { libc::reboot(libc::LINUX_REBOOT_CMD_KEXEC) };
                 say("the new kernel didn't start");
             }
@@ -212,14 +212,15 @@ fn write_history() {
 }
 
 /// The last log, and everything written out.
-fn finish(why: &str, log_ready: bool, picture_at: Option<(f64, f64)>) {
+/// `menu`: the loader's menu is where this leads, so a crash on the way down must end there too.
+fn finish(why: &str, menu: bool, log_ready: bool, picture_at: Option<(f64, f64)>) {
     say(why);
     if log_ready {
         write_log(picture_at);
         let dir = std::ffi::CString::new(LOG_DIR).unwrap();
         unsafe { libc::umount(dir.as_ptr()) };
     }
-    set_menu_flag(false);
+    set_menu_flag(menu);
     stop_audio_dsp();
     // The answer to the PC is still on its way.
     std::thread::sleep(Duration::from_millis(200));
@@ -231,6 +232,14 @@ fn finish(why: &str, log_ready: bool, picture_at: Option<(f64, f64)>) {
 fn stop_audio_dsp() {
     let (done, stopped) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        // The sound card and the headphone codec's buses first: they run on the DSP's power, and the chip resets when they are
+        // used without it.
+        for driver in ["snd-sc8280xp", "qcom-soundwire"] {
+            let dir = format!("/sys/bus/platform/drivers/{driver}");
+            for e in fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| e.path().join("driver").exists()) {
+                let _ = fs::write(format!("{dir}/unbind"), e.file_name().as_encoded_bytes());
+            }
+        }
         for e in fs::read_dir("/sys/class/remoteproc").into_iter().flatten().flatten() {
             let state = e.path().join("state");
             if fs::read_to_string(&state).is_ok_and(|s| s.trim() == "running") {
@@ -291,7 +300,7 @@ fn set_menu_flag(on: bool) {
 
 /// Restarts; the reason is for the loader ("bootloader": its menu and fastboot).
 fn restart(reason: Option<&str>, log_ready: bool, picture_at: Option<(f64, f64)>) -> ! {
-    finish(&format!("restarting, reason {reason:?}"), log_ready, picture_at);
+    finish(&format!("restarting, reason {reason:?}"), reason == Some("bootloader"), log_ready, picture_at);
     unsafe {
         if let Some(r) = reason.and_then(|r| std::ffi::CString::new(r).ok()) {
             let (one, two) = (libc::LINUX_REBOOT_MAGIC1, libc::LINUX_REBOOT_MAGIC2);
@@ -303,7 +312,7 @@ fn restart(reason: Option<&str>, log_ready: bool, picture_at: Option<(f64, f64)>
 }
 
 fn power_off(why: &str, log_ready: bool, picture_at: Option<(f64, f64)>) -> ! {
-    finish(&format!("switching off: {why}"), log_ready, picture_at);
+    finish(&format!("switching off: {why}"), false, log_ready, picture_at);
     unsafe { libc::reboot(libc::RB_POWER_OFF) };
     wait_forever()
 }

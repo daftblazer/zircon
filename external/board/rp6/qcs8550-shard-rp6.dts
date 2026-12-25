@@ -260,6 +260,24 @@
 	};
 };
 
+/* The sound card waits for all its parts, and the USB-C display isn't one yet. */
+/ {
+	sound {
+		/delete-node/ dp0-dai-link;
+	};
+};
+
+/*
+ * The speaker amplifiers sit on the pins of the low power block's fourth I2S port, which runs on the "senary" clock (as in ArmadaOS).
+ * With the primary one, as in mainline, they get no bit clock and don't start.
+ */
+&q6apmbedai {
+	dai@16 {
+		clocks = <&q6prmcc LPASS_CLK_ID_SEN_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
+		clock-names = "bclk";
+	};
+};
+
 /* The internal storage stays out of reach until Shard is meant to live there. The kernel has no driver for it either. */
 &ufs_mem_hc { status = "disabled"; };
 &ufs_mem_phy { status = "disabled"; };
