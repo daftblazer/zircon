@@ -1,0 +1,22 @@
+#!/usr/bin/python3
+"""Presses the RP6's buttons from the PC: tools/press [KEY+]KEY [TIMES]   KEY: up, down (volume), home, or a number
+Writes the events into the device's own input nodes, so Shard and games see them like real ones."""
+import os, struct, subprocess, sys, tempfile
+RP6 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rp6")
+NODE = {"up": (115, "gpio-keys"), "down": (114, "pmic_resin"), "home": (0x13c, "Gamepad")}
+keys = [NODE.get(k) or (int(k, 0), "Gamepad") for k in sys.argv[1].split("+")]
+event = lambda code, value: struct.pack("qqHHi", 0, 0, 1, code, value) + struct.pack("qqHHi", 0, 0, 0, 0, 0)
+script = 'node() { for e in /sys/class/input/event*; do grep -q "$1" $e/device/name && echo /dev/input/$(basename $e); done; }\n'
+with tempfile.TemporaryDirectory() as t:
+    for i, (code, _) in enumerate(keys):
+        for v in (0, 1):
+            open(f"{t}/f", "wb").write(event(code, v))
+            subprocess.run([RP6, "put", f"{t}/f", f"/tmp/press{i}{v}"], check=True, stdout=subprocess.DEVNULL)
+step = lambda i, v: f"cat /tmp/press{i}{v} > $(node {keys[i][1]}); sleep 0.1; "
+last = len(keys) - 1
+for i in range(last):
+    script += step(i, 1)
+script += f"for n in $(seq {sys.argv[2] if len(sys.argv) > 2 else 1}); do {step(last, 1)}{step(last, 0)}done; "
+for i in range(last):
+    script += step(i, 0)
+sys.exit(subprocess.run([RP6, "run", script]).returncode)

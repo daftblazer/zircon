@@ -2,14 +2,16 @@
 
 mod canvas;
 mod facts;
+mod keys;
+mod light;
 mod link;
 mod screen;
+mod sound;
 mod watchdog;
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::io::Write;
+use std::os::unix::fs::FileExt;
 use std::time::{Duration, Instant};
 
 /// Switches itself off this long after its start or the PC's last request, so a device that shows nothing doesn't run its battery down.
@@ -18,7 +20,6 @@ const RUN_LIMIT: Duration = Duration::from_secs(600);
 const TOO_HOT_C: f64 = 95.0;
 const LOG_LABEL: &str = "shard-log";
 const LOG_DIR: &str = "/log";
-const KEY_POWER: u16 = 116;
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--picture") {
@@ -41,14 +42,17 @@ fn main() {
     mount("debugfs", "/sys/kernel/debug", "debugfs", 0);
     say(&format!("shard-init {} at {:.2} s after the kernel's start", env!("CARGO_PKG_VERSION"), facts::uptime()));
     mount("tmpfs", "/tmp", "tmpfs", 0);
+    mount("tmpfs", "/run", "tmpfs", 0);
     mount("pstore", "/sys/fs/pstore", "pstore", 0);
     if fs::read_to_string("/proc/cmdline").unwrap_or_default().split_whitespace().any(|w| w == "shard.savelog") {
         save_crash_log();
     }
     link::start();
+    sound::start();
     watchdog::watch_main_loop();
 
     let mut stall = false;
+    let mut lit = false;
     let mut screen_is_ours = true;
     let mut menu_after_crash = false;
     let mut screen: Option<screen::Screen> = None;
@@ -57,7 +61,7 @@ fn main() {
     let mut log_ready = false;
     let mut next_log = Duration::ZERO;
     let mut next_draw = Duration::ZERO;
-    let mut keys = Keys::default();
+    let mut keys = keys::Keys::default();
 
     loop {
         let now = start.elapsed();
@@ -106,8 +110,15 @@ fn main() {
             write_history();
             next_log = now + Duration::from_secs(10);
         }
-        if keys.power_pressed() {
-            power_off("power button", log_ready, picture_at);
+        if !lit {
+            lit = light::set(light::AT_START);
+        }
+        for press in keys.presses() {
+            match press {
+                keys::Press::Power => power_off("power button", log_ready, picture_at),
+                keys::Press::Volume(by) => sound::change(by),
+                keys::Press::Brightness(by) => light::change(by),
+            }
         }
         if idle >= RUN_LIMIT {
             power_off("time limit", log_ready, picture_at);
@@ -221,6 +232,7 @@ fn finish(why: &str, menu: bool, log_ready: bool, picture_at: Option<(f64, f64)>
         unsafe { libc::umount(dir.as_ptr()) };
     }
     set_menu_flag(menu);
+    sound::stop();
     stop_audio_dsp();
     // The answer to the PC is still on its way.
     std::thread::sleep(Duration::from_millis(200));
@@ -320,40 +332,5 @@ fn power_off(why: &str, log_ready: bool, picture_at: Option<(f64, f64)>) -> ! {
 fn wait_forever() -> ! {
     loop {
         std::thread::sleep(Duration::from_secs(1));
-    }
-}
-
-/// Every input device, opened as it appears.
-#[derive(Default)]
-struct Keys {
-    open: Vec<(String, File)>,
-}
-
-impl Keys {
-    fn power_pressed(&mut self) -> bool {
-        for e in fs::read_dir("/dev/input").into_iter().flatten().flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with("event") && !self.open.iter().any(|(n, _)| *n == name) {
-                if let Ok(f) = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(e.path()) {
-                    self.open.push((name, f));
-                }
-            }
-        }
-        let mut pressed = false;
-        for (_, f) in &mut self.open {
-            debug_assert!(f.as_raw_fd() >= 0);
-            // struct input_event: 16 bytes of time, type u16, code u16, value i32
-            let mut buf = [0u8; 24 * 32];
-            while let Ok(n) = f.read(&mut buf) {
-                if n < 24 {
-                    break;
-                }
-                pressed |= buf[..n].chunks_exact(24).any(|e| {
-                    let half = |i: usize| u16::from_ne_bytes([e[i], e[i + 1]]);
-                    half(16) == 1 && half(18) == KEY_POWER && i32::from_ne_bytes([e[20], e[21], e[22], e[23]]) == 1
-                });
-            }
-        }
-        pressed
     }
 }
