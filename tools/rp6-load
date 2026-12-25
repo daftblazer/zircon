@@ -1,0 +1,17 @@
+#!/bin/sh
+# Loads all processor cores of a running Shard for SECONDS and prints charge and temperatures: tools/rp6-load SECONDS [EVERY]
+# Stops by itself at 90 C, or below 30 % battery. Shard's own log has the same values (history.csv on the card).
+set -eu
+here=$(dirname "$0"); s=$1; every=${2:-10}
+"$here/rp6" run "for i in 1 2 3 4 5 6 7 8; do timeout $((s+20)) sha256sum /dev/zero > /dev/null 2>&1 & done"
+trap '"$here/rp6" run "killall sha256sum 2>/dev/null" || true' EXIT
+end=$(( $(date +%s) + s )); why="time is up"
+while [ "$(date +%s)" -lt "$end" ]; do
+	l=$("$here/rp6" run "tail -n 1 /log/history.csv; cut -d ' ' -f 1 /proc/loadavg; cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq" | tr '\n' ' ')
+	echo "$l"
+	hot=$(echo "$l" | cut -d, -f7); bat=$(echo "$l" | cut -d, -f2)
+	[ "${hot:-0}" -lt 90 ] || { why="STOP: $hot C"; break; }
+	[ "${bat:-100}" -ge 30 ] || { why="STOP: battery $bat %"; break; }
+	sleep "$every"
+done
+echo "$why"

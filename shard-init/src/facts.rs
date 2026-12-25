@@ -67,6 +67,44 @@ pub fn hottest() -> Option<(String, f64)> {
     temperatures().into_iter().max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
+/// A value of the battery's, as the audio DSP's firmware reports it (micro-units, tenths of a degree).
+fn battery(what: &str) -> Option<i64> {
+    fs::read_to_string(format!("/sys/class/power_supply/qcom-battmgr-bat/{what}")).ok()?.trim().parse().ok()
+}
+
+fn battery_line() -> String {
+    let Some(percent) = battery("capacity") else { return "no reading".into() };
+    let status = read("/sys/class/power_supply/qcom-battmgr-bat/status");
+    format!("{percent} %, {}", status.trim().to_lowercase())
+}
+
+/// The fan: its setting (0 to 255) and its speed.
+fn fan() -> Option<(i64, i64)> {
+    let dir = fs::read_dir("/sys/class/hwmon").ok()?.flatten().map(|e| e.path()).find(|p| fs::read_to_string(p.join("name")).is_ok_and(|n| n.trim() == "pwmfan"))?;
+    let number = |f: &str| fs::read_to_string(dir.join(f)).ok()?.trim().parse().ok();
+    Some((number("pwm1")?, number("fan1_input")?))
+}
+
+pub const HISTORY_HEAD: &str = "seconds,battery_percent,battery_mV,battery_mA,battery_status,battery_C,hottest_C,hottest_sensor,fan_pwm,fan_rpm\n";
+
+/// One line of the log of charge and temperatures.
+pub fn history() -> String {
+    let show = |v: Option<i64>, by: i64| v.map_or(String::new(), |v| (v / by).to_string());
+    let (sensor, hot) = hottest().unwrap_or_default();
+    let fan = fan();
+    format!(
+        "{:.0},{},{},{},{},{},{hot:.0},{sensor},{},{}\n",
+        uptime(),
+        show(battery("capacity"), 1),
+        show(battery("voltage_now"), 1000),
+        show(battery("current_now"), 1000),
+        read("/sys/class/power_supply/qcom-battmgr-bat/status").trim(),
+        show(battery("temp"), 10),
+        show(fan.map(|f| f.0), 1),
+        show(fan.map(|f| f.1), 1),
+    )
+}
+
 fn first_picture(at: Option<(f64, f64)>) -> String {
     match at {
         Some((k, c)) => format!("first picture: {c:.2} s, {k:.2} s of it Linux"),
@@ -81,6 +119,7 @@ pub fn lines(picture_at: Option<(f64, f64)>, left: u64) -> Vec<String> {
         first_picture(picture_at),
         format!("memory: {} MiB, {} MiB free", meminfo("MemTotal") / 1024, meminfo("MemAvailable") / 1024),
         format!("disks: {}", disks().join(", ")),
+        format!("battery: {}", battery_line()),
         format!("hottest: {hot}"),
         String::new(),
         "Tap the power button to switch off.".into(),

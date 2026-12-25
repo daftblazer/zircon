@@ -102,6 +102,7 @@ fn main() {
         }
         if log_ready && now >= next_log {
             write_log(picture_at);
+            write_history();
             next_log = now + Duration::from_secs(10);
         }
         if keys.power_pressed() {
@@ -187,6 +188,20 @@ fn write_log(picture_at: Option<(f64, f64)>) {
     put("summary.txt", facts::summary(picture_at).as_bytes());
     put("kernel.txt", &facts::kernel_log());
     put("details.txt", facts::details().as_bytes());
+}
+
+/// Adds a line on charge and temperatures; a new start begins a new file and keeps the last one.
+fn write_history() {
+    static BEGUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let path = format!("{LOG_DIR}/history.csv");
+    let begun = BEGUN.swap(true, std::sync::atomic::Ordering::Relaxed);
+    if !begun {
+        let _ = fs::rename(&path, format!("{LOG_DIR}/history-before.csv"));
+    }
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
+        let head = if begun { "" } else { facts::HISTORY_HEAD };
+        let _ = f.write_all(format!("{head}{}", facts::history()).as_bytes()).and_then(|()| f.sync_all());
+    }
 }
 
 /// The last log, and everything written out.
