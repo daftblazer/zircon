@@ -42,6 +42,16 @@ typedef enum NdCmd {
    * load request, read the save dir again.
    */
   ND_CMD_CARD_CHOSEN = 6,
+  /**
+   * After `nd_choose_card`, when there is more than one place: ask the person with the game's
+   * own UI (`nd_cards_len`, `nd_card`) and answer with `nd_pick_card`. Comes again, with a new
+   * list, when cards come or go meanwhile; the list may then be empty ("insert a memory card").
+   */
+  ND_CMD_CARDS = 7,
+  /**
+   * The device's state changed: see `nd_device`.
+   */
+  ND_CMD_DEVICE = 8,
 } NdCmd;
 
 /**
@@ -57,6 +67,89 @@ typedef enum NdCard {
    */
   ND_CARD_SAVE = 1,
 } NdCard;
+
+/**
+ * Which graphics the game should use now.
+ */
+typedef enum NdMode {
+  /**
+   * Its best graphics.
+   */
+  ND_MODE_FULL = 0,
+  /**
+   * The graphics that save power.
+   */
+  ND_MODE_SAVER = 1,
+} NdMode;
+
+/**
+ * How the device is powered.
+ */
+typedef enum NdPower {
+  /**
+   * No battery.
+   */
+  ND_POWER_MAINS = 0,
+  /**
+   * Plugged in, and the supply covers full load.
+   */
+  ND_POWER_FAST = 1,
+  /**
+   * Plugged in, but the battery may still drain.
+   */
+  ND_POWER_SLOW = 2,
+  /**
+   * Not plugged in.
+   */
+  ND_POWER_BATTERY = 3,
+} NdPower;
+
+/**
+ * A place the game may offer (`nd_card`). The strings are valid until exit.
+ */
+typedef struct NdCardInfo {
+  /**
+   * The name to show, as the person named the card.
+   */
+  const char *name;
+  /**
+   * The player's own storage rather than a memory card.
+   */
+  bool internal;
+  /**
+   * It holds a save of this game.
+   */
+  bool has_save;
+  uint64_t free_bytes;
+} NdCardInfo;
+
+/**
+ * The device's state (`nd_device`).
+ */
+typedef struct NdDevice {
+  /**
+   * The one field most games need: follow it, and don't work it out from the others.
+   */
+  enum NdMode mode;
+  enum NdPower power;
+  /**
+   * A handheld, docked or not.
+   */
+  bool handheld;
+  /**
+   * The picture goes to an external screen.
+   */
+  bool docked;
+  /**
+   * The screen in use, as the game sees it. 0 = not known.
+   */
+  uint32_t width;
+  uint32_t height;
+  /**
+   * In Hz. 0 = not known.
+   */
+  uint32_t refresh;
+} NdDevice;
 
 #ifdef __cplusplus
 extern "C" {
@@ -119,8 +212,10 @@ const char *nd_config_path(void);
 enum NdCmd nd_poll(void);
 
 /**
- * Asks the shell for its memory card picker, at the moment the original game asked which card
- * to use. Keep running and polling; `nd_poll` returns `ND_CMD_CARD_CHOSEN` with the answer.
+ * Call it at the moment the game loads or saves (Load Game, or at boot for a game that reads its
+ * card then). With more than one place to choose from, `nd_poll` returns `ND_CMD_CARDS`: the game
+ * asks the person and calls `nd_pick_card`. `ND_CMD_CARD_CHOSEN` ends it either way; with one
+ * place it comes at once. Keep running and polling meanwhile.
  */
 void nd_choose_card(enum NdCard purpose);
 
@@ -129,6 +224,33 @@ void nd_choose_card(enum NdCard purpose);
  * save dir; 2 is the original's second slot, and so on). See "Card slots" in the protocol doc.
  */
 void nd_choose_card_slot(int slot, enum NdCard purpose);
+
+/**
+ * How many places `nd_card` lists, after `ND_CMD_CARDS`.
+ */
+size_t nd_cards_len(void);
+
+/**
+ * The slot the list is for (1 for games with one card).
+ */
+int nd_cards_slot(void);
+
+/**
+ * Place `index` of the list into `out`. False when there is no such place.
+ */
+bool nd_card(size_t index, struct NdCardInfo *out);
+
+/**
+ * The person's answer to `ND_CMD_CARDS`: an index into the list, or -1 if they cancelled. False
+ * when there is no such place (nothing is sent; ask again).
+ */
+bool nd_pick_card(int index);
+
+/**
+ * The device's state now: from the config at start, then as of the last `ND_CMD_DEVICE`. Never
+ * NULL. What it points to doesn't change; call it again for the new state.
+ */
+const struct NdDevice *nd_device(void);
 
 /**
  * The slot answered by the last `ND_CMD_CARD_CHOSEN` (1 for games with one card).

@@ -1,11 +1,10 @@
-//! The small screens: the "card was taken out" question, the memory card picker, "Keep this display mode?", the
+//! The small screens: the "card was taken out" question, "Keep this display mode?", the
 //! updates question and progress, and Storage.
 
 use std::time::Instant;
 
 use iced::Length;
 use iced::widget::container;
-use novadisc_protocol::CardPurpose;
 
 use super::{Acts, act};
 use crate::motion;
@@ -184,90 +183,6 @@ impl CardOut {
             .collect();
         d.rows(&rows, &self.list);
         d.finish(&[("A", "Choose")])
-    }
-}
-
-// ---- the memory card picker ----
-
-/// The memory card picker the game asked for (load or save), for one of its card slots.
-#[derive(Default)]
-pub struct Picker {
-    pub list: ListState,
-}
-
-impl Picker {
-    fn rows(c: &Ctx) -> Vec<Row> {
-        let extra = c.picker.slot > 1;
-        let mut rows: Vec<Row> = c
-            .picker
-            .options
-            .iter()
-            .map(|o| {
-                let detail = if o.has_save {
-                    "Has a save".to_string()
-                } else if o.internal {
-                    String::new()
-                } else {
-                    free_text(o.free_bytes)
-                };
-                Row::new(o.name.clone()).detail(detail)
-            })
-            .collect();
-        rows.push(Row::new(if extra { "No card" } else { "Cancel" }));
-        rows
-    }
-
-    pub fn nav(&mut self, c: &Ctx, now: Instant, action: &str, out: &mut Acts) {
-        let rows = Self::rows(c);
-        match self.list.nav(&rows, action, now) {
-            Nav::Chosen(i) => {
-                let arg = if i < c.picker.options.len() {
-                    i.to_string()
-                } else {
-                    "cancel".into()
-                };
-                act(out, "card", &arg);
-            }
-            Nav::Moved => {}
-            Nav::None => {
-                if action == "back" {
-                    act(out, "card", "cancel");
-                }
-            }
-        }
-    }
-
-    pub fn view<'a>(&self, cx: &Cx, c: &Ctx) -> El<'a> {
-        let t = &cx.look;
-        let extra = c.picker.slot > 1;
-        let heading = if extra {
-            format!("Memory card for slot {}", c.picker.slot)
-        } else {
-            "Choose a memory card".to_string()
-        };
-        let purpose = if c.picker.purpose == CardPurpose::Load {
-            "A card to load from."
-        } else {
-            "A card to save to."
-        };
-        let mut d = Dlg::new(cx, 1040.0, Some("card"), &heading);
-        d.para(purpose, t.text_soft);
-        d.gap(10.0);
-        let rows: Vec<Row> = Self::rows(c)
-            .into_iter()
-            .map(|r| {
-                if r.label == "Cancel" || r.label == "No card" {
-                    r
-                } else {
-                    r.icon("card")
-                }
-            })
-            .collect();
-        d.rows(&rows, &self.list);
-        d.finish(&[
-            ("A", "Choose"),
-            ("B", if extra { "No card" } else { "Cancel" }),
-        ])
     }
 }
 

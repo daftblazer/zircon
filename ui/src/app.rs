@@ -26,7 +26,7 @@ use crate::screens::firstrun::{FirstBoot, Installer};
 use crate::screens::home::{Boot, Insert, Loading};
 use crate::screens::saves::Saves;
 use crate::screens::settings::{Display, Settings, Sound};
-use crate::screens::simple::{CardOut, DisplayKeep, Picker, Storage, Updates};
+use crate::screens::simple::{CardOut, DisplayKeep, Storage, Updates};
 use crate::screens::{Acts, Memory};
 use crate::state::{Ctx, Disc, SettingsInfo, UpdatesInfo, jbool};
 use crate::theme::Theme;
@@ -79,7 +79,6 @@ pub enum Screen {
     Loading,
     Quitting,
     CardOut,
-    Picker,
     Saves,
     Settings,
     Storage,
@@ -104,7 +103,6 @@ impl Screen {
             Screen::Loading => "loading",
             Screen::Quitting => "quitting",
             Screen::CardOut => "cardout",
-            Screen::Picker => "picker",
             Screen::Saves => "saves",
             Screen::Settings => "settings",
             Screen::Storage => "storage",
@@ -127,7 +125,6 @@ pub enum Scene {
     Insert(Insert),
     Loading(Loading),
     CardOut(CardOut),
-    Picker(Picker),
     Saves(Box<Saves>),
     Settings(Settings),
     Storage(Storage),
@@ -278,9 +275,9 @@ pub struct App {
     /// The dock opened Controllers or the save manager and paused the game for it; leaving
     /// those screens resumes the game.
     paused_for_screens: bool,
-    /// The game asked for a card and is waiting: the picker shows whenever the game (or its loading
-    /// screen) is on screen.
-    picker_open: bool,
+    /// The game asks for a memory card before it is ready: the loading screen steps aside, so the
+    /// question can be seen and answered.
+    game_asks: bool,
     in_first_boot: bool,
     booting: bool,
     /// The backend has been told the insert screen is up (`ui-ready`: a new system proved itself).
@@ -308,8 +305,6 @@ pub struct App {
     pub toast: Toast,
     /// The window is hidden so the game's gets the screen.
     hidden: bool,
-    /// The picker has been brought to the top since it came up (see `sync_window`).
-    picker_raised: bool,
     pub main_id: window::Id,
     overlay: Overlay,
     pub dock: Dock,
@@ -409,7 +404,7 @@ impl App {
             base: None,
             stack: Vec::new(),
             paused_for_screens: false,
-            picker_open: false,
+            game_asks: false,
             in_first_boot: false,
             booting: opts.boot,
             ready_sent: false,
@@ -426,7 +421,6 @@ impl App {
             imgs: Images::default(),
             toast: Toast::default(),
             hidden: false,
-            picker_raised: false,
             main_id: window::Id::unique(),
             overlay: Overlay::default(),
             dock: Dock::new(),
@@ -508,8 +502,8 @@ impl App {
             Screen::Boot
         } else if let Some(top) = self.stack.last() {
             *top
-        } else if self.picker_open && matches!(self.base, Some(Screen::Playing | Screen::Loading)) {
-            Screen::Picker
+        } else if self.game_asks && self.base == Some(Screen::Loading) {
+            Screen::Playing
         } else {
             self.base.unwrap_or(Screen::Blank)
         }
@@ -523,7 +517,6 @@ impl App {
             Screen::Loading => Scene::Loading(Loading::open(&mut self.memory, now, false)),
             Screen::Quitting => Scene::Loading(Loading::open(&mut self.memory, now, true)),
             Screen::CardOut => Scene::CardOut(CardOut::default()),
-            Screen::Picker => Scene::Picker(Picker::default()),
             Screen::Saves => Scene::Saves(Box::default()),
             Screen::Settings => Scene::Settings(Settings::open(&self.memory, &self.ctx, now)),
             Screen::Storage => Scene::Storage(Storage::default()),
@@ -564,7 +557,7 @@ impl App {
         self.fading = match (&old, &self.scene) {
             (Scene::None, _) => None,
             // A question over the game leaves the way a dialog does (the window stays up for it).
-            (Scene::CardOut(_) | Scene::Picker(_), Scene::None) => Some((old, self.now)),
+            (Scene::CardOut(_), Scene::None) => Some((old, self.now)),
             (_, Scene::None) => None,
             _ => Some((old, self.now)),
         };
@@ -813,12 +806,7 @@ impl App {
         }
         // A question that leaves over the game keeps the window up until it is gone.
         let hide = self.displayed() == Screen::Playing && self.fading.is_none();
-        let picker = self.displayed() == Screen::Picker;
-        // gamescope shows the newest window: a game that asks for a card while loading has opened
-        // its window after ours, so ours is mapped again to come out on top.
-        let remap = picker && !self.picker_raised && !self.hidden && !hide;
-        self.picker_raised = picker;
-        if hide == self.hidden && !remap {
+        if hide == self.hidden {
             return Task::none();
         }
         self.hidden = hide;
@@ -830,11 +818,7 @@ impl App {
         } else {
             window::Mode::Fullscreen
         };
-        let set = if remap {
-            window::set_mode::<Message>(id, window::Mode::Hidden).chain(window::set_mode(id, mode))
-        } else {
-            window::set_mode::<Message>(id, mode)
-        };
+        let set = window::set_mode::<Message>(id, mode);
         if hide {
             set
         } else {
@@ -1122,7 +1106,6 @@ impl App {
             Scene::Boot(_) | Scene::Loading(_) => true,
             Scene::Insert(i) => i.animating(now),
             Scene::CardOut(s) => s.list.animating(now),
-            Scene::Picker(s) => s.list.animating(now),
             Scene::Saves(s) => s.animating(now),
             Scene::Settings(s) => s.animating(now),
             Scene::Storage(s) => s.list.animating(now),
@@ -1293,7 +1276,7 @@ impl App {
             self.stack.clear();
         }
         self.base = Some(Screen::Insert);
-        self.picker_open = false;
+        self.game_asks = false;
     }
 
     fn set_look(&mut self) {
@@ -1493,7 +1476,7 @@ impl App {
                 self.ctx.disc = None;
                 self.base = Some(Screen::Insert);
                 self.stack.clear();
-                self.picker_open = false;
+                self.game_asks = false;
             }
             Ui::Playing {
                 title,
@@ -1545,19 +1528,7 @@ impl App {
             // Nothing to say: saves are written before a game is gone (the notice above).
             Ui::SafeToRemove => {}
             Ui::Info { message } => self.toast.show(&message, now),
-            Ui::ChooseCard {
-                slot,
-                purpose,
-                options,
-            } => {
-                self.ctx.picker = crate::state::Picker {
-                    slot,
-                    purpose,
-                    options,
-                };
-                self.picker_open = true;
-            }
-            Ui::CardPickerClosed => self.picker_open = false,
+            Ui::GameAsks => self.game_asks = true,
             Ui::SaveManager { places, drives } => {
                 let mut icons = Vec::new();
                 for p in &places {
@@ -1755,7 +1726,6 @@ impl App {
             Scene::Boot(_) => crate::screens::act(&mut out, "boot-done", ""),
             Scene::Insert(s) => s.nav(c, &mut self.memory, now, action, &mut out),
             Scene::CardOut(s) => s.nav(now, action, &mut out),
-            Scene::Picker(s) => s.nav(c, now, action, &mut out),
             Scene::Saves(s) => s.nav(c, now, action, &mut out),
             Scene::Settings(s) => s.nav(c, &mut self.memory, now, action, &mut out),
             Scene::Storage(s) => s.nav(c, now, action, &mut out),
@@ -2018,7 +1988,6 @@ impl App {
             Scene::Insert(s) => s.view(cx, c, &self.imgs, &self.memory),
             Scene::Loading(s) => s.view(cx, c, &self.imgs),
             Scene::CardOut(s) => s.view(cx, c),
-            Scene::Picker(s) => s.view(cx, c),
             Scene::Saves(s) => s.view(cx, c, &self.imgs),
             Scene::Settings(s) => s.view(cx, c),
             Scene::Storage(s) => s.view(cx, c),
@@ -2224,7 +2193,6 @@ impl App {
     /// cursor alone doesn't give.
     pub fn digest(&self) -> String {
         let extra = match &self.scene {
-            Scene::Picker(s) => s.list.current.to_string(),
             Scene::Saves(s) => format!(
                 "{}/{}/{}/{:?}/{}",
                 s.place, s.save, s.drive, s.step, s.sheet.current
@@ -2746,21 +2714,21 @@ mod tests {
     }
 
     #[test]
-    fn picker_shows_over_a_game_until_closed() {
+    fn a_game_that_asks_while_loading_is_seen() {
         let mut a = app();
-        let _ = a.apply_ui(Ui::Playing {
-            title: "G".into(),
-            saves_to: "x".into(),
-            video: false,
-        });
-        let _ = a.apply_ui(Ui::ChooseCard {
-            slot: 1,
-            purpose: novadisc_protocol::CardPurpose::Load,
-            options: Vec::new(),
-        });
-        assert_eq!(a.displayed(), Screen::Picker);
-        let _ = a.apply_ui(Ui::CardPickerClosed);
+        a.base = Some(Screen::Loading);
+        let _ = a.apply_ui(Ui::GameAsks);
         assert_eq!(a.displayed(), Screen::Playing);
+        let _ = a.apply_ui(Ui::Problem {
+            message: "x".into(),
+        });
+        assert_eq!(a.displayed(), Screen::Insert);
+        a.base = Some(Screen::Loading);
+        assert_eq!(
+            a.displayed(),
+            Screen::Loading,
+            "the next game starts covered again"
+        );
     }
 
     #[test]

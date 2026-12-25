@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use novadisc_protocol::{CardPurpose, Command, Event, GameConfig};
+use novadisc_protocol::{CardInfo, CardPurpose, Command, Event, GameConfig};
 use tokio::sync::mpsc;
 use zircon_install::{InParts, InstallError, Installs, Overlay};
 use zircon_launch::{GameSession, LaunchOptions, Program, SessionMsg};
@@ -156,17 +156,9 @@ pub enum Ui {
     Log {
         message: String,
     },
-    /// The game asks which memory card to use: show the picker. Answer with
-    /// `Input::ChooseCard(index)` (or `None` to cancel). Sent again if the options change.
-    ChooseCard {
-        /// The game's card slot: 1, or 2 and up in games that use several cards at once (cancel
-        /// then means "no card in this slot").
-        slot: u8,
-        purpose: CardPurpose,
-        options: Vec<CardOption>,
-    },
-    /// The picker is answered (or no longer needed): hide it.
-    CardPickerClosed,
+    /// The game asks the person which memory card to use, in its own window: the loading screen
+    /// steps aside.
+    GameAsks,
     /// The save manager's contents (after `Input::OpenSaveManager` and after every change).
     SaveManager {
         places: Vec<PlaceSaves>,
@@ -384,17 +376,6 @@ pub struct DriveInfo {
     pub contents: Vec<String>,
 }
 
-/// One entry in the card picker.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct CardOption {
-    pub name: String,
-    /// The console's internal memory rather than a card.
-    pub internal: bool,
-    /// This card already holds a save for the game.
-    pub has_save: bool,
-    pub free_bytes: u64,
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(tag = "kind")]
 pub enum CardStatus {
@@ -413,8 +394,6 @@ pub enum Input {
     Quit,
     /// After the card was pulled: save to internal memory instead.
     SaveToInternal,
-    /// The card picker's answer: an index into its options, or `None` to cancel.
-    ChooseCard(Option<usize>),
     /// Show the save manager (answered with `Ui::SaveManager`).
     OpenSaveManager,
     CopySave {
@@ -565,7 +544,7 @@ struct Slot {
     card_name: String,
 }
 
-/// An open card picker: the slot and why the game asked, and the locations offered.
+/// The game is asking which memory card to use: the slot, why, and the locations it was sent.
 struct Picker {
     slot: u8,
     purpose: CardPurpose,
@@ -588,7 +567,7 @@ struct Game {
     last_error: Option<String>,
     picker: Option<Picker>,
     /// The game has sent its first `ready`. Until then it may still ask for a card (console
-    /// games read theirs at boot); `ready_by` is the deadline, paused while a picker is open.
+    /// games read theirs at boot); `ready_by` is the deadline, paused while the game asks.
     started: bool,
     ready_by: tokio::time::Instant,
     /// This launch of the game, as the history of its saves knows it (Unix seconds).
@@ -1040,7 +1019,7 @@ pub async fn run(
     }
     loop {
         let ev = {
-            // The ready clock runs only while no picker the game asked for is open.
+            // The ready clock stops while the game asks for a card.
             let ready_by = c
                 .game
                 .as_ref()
@@ -1784,10 +1763,6 @@ impl Console {
             message: format!("The {noun} couldn't start: {detail}"),
         })
         .await;
-        // A game may have asked for a card before `ready`: its picker goes with it.
-        if g.picker.is_some() {
-            self.send(Ui::CardPickerClosed).await;
-        }
         g.session.quit(|_| {}).await;
         // The core's reason is the message when it gave one ("This disc is encrypted ...").
         self.send(Ui::Problem {
@@ -2111,6 +2086,9 @@ impl Console {
             Some(SessionMsg::Event(Event::ChooseCard { purpose, slot })) => {
                 self.open_picker(slot.max(1), purpose).await
             }
+            Some(SessionMsg::Event(Event::PickCard { slot, id })) => {
+                self.picked(slot.max(1), id).await
+            }
             Some(SessionMsg::Event(Event::Resumed)) => {
                 self.paused = false;
                 self.send(Ui::Resumed).await;
@@ -2163,7 +2141,7 @@ impl Console {
     }
 
     async fn on_input(&mut self, i: Input) {
-        // Whatever the player does next (the dock, the menu, a card picker's answer), the card
+        // Whatever the player does next (the dock, the menu), the card
         // is up to date first.
         self.flush_saves().await;
         match i {
@@ -2310,7 +2288,6 @@ impl Console {
                 }
             }
             Input::Quit => self.quit().await,
-            Input::ChooseCard(choice) => self.picked(choice).await,
             Input::OpenSaveManager
             | Input::OpenSettings
             | Input::OpenDisplay
@@ -2448,10 +2425,12 @@ impl Console {
         places
     }
 
-    fn picker_options(&self, places: &[SaveLocation], cart_id: &str) -> Vec<CardOption> {
+    /// The places as the game gets them.
+    fn card_list(places: &[SaveLocation], cart_id: &str) -> Vec<CardInfo> {
         places
             .iter()
-            .map(|l| CardOption {
+            .map(|l| CardInfo {
+                id: l.tag(),
                 name: location_name(l),
                 internal: l.kind == LocationKind::Internal,
                 has_save: l.game_dir(cart_id).join("save").is_dir(),
@@ -2460,7 +2439,7 @@ impl Console {
             .collect()
     }
 
-    /// Places a slot's picker can offer: those no other slot is using.
+    /// Places a slot can be offered: those no other slot is using.
     fn places_for(&self, slot: u8) -> Vec<SaveLocation> {
         let used = self
             .game
@@ -2474,7 +2453,7 @@ impl Console {
     }
 
     /// The game asked for a card. Slot 1 with one card (or none) is answered at once; other slots
-    /// get the picker whenever there is something to offer.
+    /// are asked for whenever there is something to offer.
     async fn open_picker(&mut self, slot: u8, purpose: CardPurpose) {
         if self.game.is_none() {
             return;
@@ -2490,23 +2469,23 @@ impl Console {
             let only = places.into_iter().next();
             return self.resolve_card(slot, purpose, only).await;
         }
-        let g = self.game.as_mut().expect("game");
-        let id = g.cart_id().to_string();
+        self.offer_cards(slot, purpose, places).await;
+    }
+
+    /// Sends the game the places to ask about.
+    async fn offer_cards(&mut self, slot: u8, purpose: CardPurpose, places: Vec<SaveLocation>) {
+        let Some(g) = self.game.as_mut() else { return };
+        let cards = Self::card_list(&places, g.cart_id());
         g.picker = Some(Picker {
             slot,
             purpose,
-            places: places.clone(),
+            places,
         });
-        let options = self.picker_options(&places, &id);
-        self.send(Ui::ChooseCard {
-            slot,
-            purpose,
-            options,
-        })
-        .await;
+        let _ = g.session.send(Command::Cards { slot, cards }).await;
+        self.send(Ui::GameAsks).await;
     }
 
-    /// Cards came or went while the picker is open: offer the current places.
+    /// Cards came or went, or were renamed, while the game asks: send it the current places.
     async fn refresh_picker(&mut self) {
         let Some((slot, purpose)) = self
             .game
@@ -2517,41 +2496,32 @@ impl Console {
             return;
         };
         let places = self.places_for(slot);
-        let g = self.game.as_mut().expect("game");
-        let id = g.cart_id().to_string();
-        g.picker = Some(Picker {
-            slot,
-            purpose,
-            places: places.clone(),
-        });
-        let options = self.picker_options(&places, &id);
-        self.send(Ui::ChooseCard {
-            slot,
-            purpose,
-            options,
-        })
-        .await;
+        self.offer_cards(slot, purpose, places).await;
     }
 
-    async fn picked(&mut self, choice: Option<usize>) {
-        let Some(g) = self.game.as_mut() else { return };
-        let Some(p) = g.picker.take() else {
+    /// The game's answer. An answer to an older question is ignored; a place that is gone gets
+    /// the current list again.
+    async fn picked(&mut self, slot: u8, id: Option<String>) {
+        let Some(p) = self
+            .game
+            .as_ref()
+            .and_then(|g| g.picker.as_ref())
+            .filter(|p| p.slot == slot)
+        else {
             return;
         };
-        let place = match choice {
-            Some(i) => match p.places.get(i) {
-                Some(l) => Some(l.clone()),
-                None => {
-                    g.picker = Some(p);
-                    return;
-                }
-            },
+        let purpose = p.purpose;
+        let place = match id {
             None => None,
+            Some(id) => match p.places.iter().find(|l| l.tag() == id) {
+                Some(l) => Some(l.clone()),
+                None => return self.refresh_picker().await,
+            },
         };
-        self.resolve_card(p.slot, p.purpose, place).await;
+        self.resolve_card(slot, purpose, place).await;
     }
 
-    /// Answers the game's `choose_card` and closes the picker.
+    /// Ends the game's `choose_card`.
     async fn answer(&mut self, slot: u8, card: Option<String>, save_dir: Option<String>) {
         if let Some(g) = self.game.as_mut() {
             if !g.started {
@@ -2566,7 +2536,6 @@ impl Console {
                 })
                 .await;
         }
-        self.send(Ui::CardPickerClosed).await;
     }
 
     /// Makes `place` the slot's save location (loading its save for `Load`, and always for a

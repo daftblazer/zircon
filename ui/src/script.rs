@@ -78,14 +78,12 @@ pub fn spawn(
                         }
                         std::thread::sleep(Duration::from_millis(400));
                     }
-                    ("act", [name, rest @ ..]) => {
-                        let arg = rest.join(" ");
+                    ("act", [name, ..]) => {
                         let i = match *name {
                             "menu" => Some(Input::OpenMenu),
                             "resume" => Some(Input::Resume),
                             "quit" => Some(Input::Quit),
                             "saves" => Some(Input::OpenSaveManager),
-                            "card" => Some(Input::ChooseCard(arg.parse().ok())),
                             _ => None,
                         };
                         if let Some(i) = i {

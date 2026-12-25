@@ -3,15 +3,12 @@
 
 use std::path::PathBuf;
 
-use novadisc_protocol::CardPurpose;
 use serde_json::{Value, json};
 use zircon_console::display::{Mode, Setting};
 use zircon_console::firstboot;
 use zircon_console::installer;
 use zircon_console::sound::ChannelChoice;
-use zircon_console::{
-    CardOption, CardStatus, DebugStatus, DriveInfo, InstallInfo, LanguageChoice, PlaceSaves,
-};
+use zircon_console::{CardStatus, DebugStatus, DriveInfo, InstallInfo, LanguageChoice, PlaceSaves};
 
 /// A game or disc still in the drive on the home screen, or the one it asks for.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,13 +74,6 @@ pub enum UpdatesInfo {
     },
 }
 
-#[derive(Debug, Clone)]
-pub struct Picker {
-    pub slot: u8,
-    pub purpose: CardPurpose,
-    pub options: Vec<CardOption>,
-}
-
 /// The input service (zircon-input) as the Controllers screens show it.
 #[derive(Debug, Clone)]
 pub struct InputInfo {
@@ -135,7 +125,6 @@ pub struct Ctx {
     /// The pulled card's name and slot.
     pub removed_card: (String, Option<u8>),
     pub notice: String,
-    pub picker: Picker,
     pub places: Vec<PlaceSaves>,
     pub drives: Vec<DriveInfo>,
     pub display: DisplayInfo,
@@ -171,11 +160,6 @@ impl Ctx {
             reading: false,
             removed_card: (String::new(), None),
             notice: String::new(),
-            picker: Picker {
-                slot: 1,
-                purpose: CardPurpose::Load,
-                options: Vec::new(),
-            },
             places: Vec::new(),
             drives: Vec::new(),
             display: DisplayInfo {

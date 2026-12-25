@@ -15,7 +15,9 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-pub use novadisc_protocol::{CardPurpose, Command, Event, PROTOCOL};
+pub use novadisc_protocol::{
+    CardInfo, CardPurpose, Command, Device, DeviceUpdate, Event, Mode, PROTOCOL, Power,
+};
 use novadisc_protocol::{MAX_LINE, path::is_safe_relative};
 
 pub const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -204,6 +206,9 @@ struct Sdk {
     written: Mutex<Vec<String>>,
     /// Save dirs of card slots 2 and up that have a card (from `card_chosen`).
     slot_dirs: Mutex<HashMap<u8, PathBuf>>,
+    /// The last list the game was sent for its "which memory card?" question, and its slot.
+    cards: Mutex<(u8, Vec<CardInfo>)>,
+    device: Mutex<Device>,
     /// C strings handed out by the config getters; kept alive until exit.
     c_strings: Mutex<HashMap<String, CString>>,
 }
@@ -256,6 +261,14 @@ pub fn init<I: IntoIterator<Item = OsString>>(args: I) -> Result<(), String> {
         },
     };
 
+    let mut device = Device::default();
+    if let Some(u) = config
+        .get("device")
+        .and_then(|v| v.clone().try_into::<DeviceUpdate>().ok())
+    {
+        device.apply(&u);
+    }
+
     let cpath = |p: &Path| {
         CString::new(p.as_os_str().as_bytes()).map_err(|_| "path contains a NUL byte".to_string())
     };
@@ -272,6 +285,8 @@ pub fn init<I: IntoIterator<Item = OsString>>(args: I) -> Result<(), String> {
         conn: Mutex::new(conn),
         written: Mutex::new(Vec::new()),
         slot_dirs: Mutex::new(HashMap::new()),
+        cards: Mutex::new((1, Vec::new())),
+        device: Mutex::new(device),
         c_strings: Mutex::new(HashMap::new()),
     };
     let _ = SDK.set(sdk);
@@ -363,8 +378,13 @@ pub fn poll() -> Option<Command> {
     Some(cmd)
 }
 
-/// Keeps the SDK's view of the session (slot save dirs) up to date with a command.
+/// Keeps the SDK's view of the session (slot save dirs, cards, device) up to date with a command.
 fn note(s: &Sdk, cmd: &Command) {
+    match cmd {
+        Command::Cards { slot, cards } => *s.cards.lock().unwrap() = (*slot, cards.clone()),
+        Command::Device(u) => s.device.lock().unwrap().apply(u),
+        _ => {}
+    }
     if let Command::CardChosen { slot, save_dir, .. } = cmd
         && *slot >= 2
     {
@@ -382,7 +402,7 @@ fn note(s: &Sdk, cmd: &Command) {
 
 /// The session state a [`reexec`]ed program needs, as command lines (see `ENV_STATE`).
 fn session_state(s: &Sdk) -> String {
-    let mut out = String::new();
+    let mut out = Command::Device((*s.device.lock().unwrap()).into()).to_line();
     for (slot, dir) in s.slot_dirs.lock().unwrap().iter() {
         out.push_str(
             &Command::CardChosen {
@@ -457,8 +477,10 @@ pub fn saved() {
     send(&Event::Saved { files });
 }
 
-/// Asks the shell to show its memory card picker. The answer arrives later from [`poll`] as
-/// `Command::CardChosen`; keep running and polling meanwhile.
+/// Says that the game wants to load from or save to a memory card. With more than one place to
+/// choose from, [`poll`] gives `Command::Cards`: ask the person with the game's own UI and answer
+/// with [`pick_card`]. `Command::CardChosen` ends it either way; with one place it comes at once.
+/// Keep running and polling meanwhile.
 pub fn choose_card(purpose: CardPurpose) {
     choose_card_slot(1, purpose);
 }
@@ -470,6 +492,41 @@ pub fn choose_card_slot(slot: u8, purpose: CardPurpose) {
         purpose,
         slot: slot.max(1),
     });
+}
+
+/// The places to offer, after a `Command::Cards`.
+pub fn cards() -> Vec<CardInfo> {
+    sdk()
+        .map(|s| s.cards.lock().unwrap().1.clone())
+        .unwrap_or_default()
+}
+
+/// The slot [`cards`] is for.
+pub fn cards_slot() -> u8 {
+    sdk().map_or(1, |s| s.cards.lock().unwrap().0)
+}
+
+/// Answers a `Command::Cards` with an index into [`cards`]; `None`: the person cancelled. False
+/// when there is no such card (nothing is sent).
+pub fn pick_card(index: Option<usize>) -> bool {
+    let Some(s) = sdk() else { return false };
+    let (slot, id) = {
+        let c = s.cards.lock().unwrap();
+        match index {
+            None => (c.0, None),
+            Some(i) => match c.1.get(i) {
+                Some(card) => (c.0, Some(card.id.clone())),
+                None => return false,
+            },
+        }
+    };
+    send(&Event::PickCard { slot, id });
+    true
+}
+
+/// The device's state: from the config at start, then from each `Command::Device`.
+pub fn device() -> Device {
+    sdk().map(|s| *s.device.lock().unwrap()).unwrap_or_default()
 }
 
 /// A card slot's save dir: slot 1 is [`save_dir`]; slot 2 and up only while a card is chosen

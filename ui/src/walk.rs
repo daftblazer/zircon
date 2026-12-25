@@ -408,30 +408,6 @@ fn scenarios() -> Vec<Scenario> {
                 |_| vec![playing()],
             )
         },
-        // A game asking for a memory card.
-        Scenario {
-            fake_pads: true,
-            ..s("picker", first_boot_done, |_| {
-                let card = |name: &str, internal, has_save, free| zircon_console::CardOption {
-                    name: name.into(),
-                    internal,
-                    has_save,
-                    free_bytes: free,
-                };
-                vec![
-                    playing(),
-                    Ui::ChooseCard {
-                        slot: 1,
-                        purpose: novadisc_protocol::CardPurpose::Load,
-                        options: vec![
-                            card("Internal memory", true, false, 0),
-                            card("Card A", false, true, 12_400_000_000),
-                            card("Card B", false, false, 3_100_000_000),
-                        ],
-                    },
-                ]
-            })
-        },
         // Nothing inserted: the home screen, Settings with its pages (Appearance, System,
         // Updates) and screens (Display, Sound, Controllers, Storage), the save manager.
         Scenario {

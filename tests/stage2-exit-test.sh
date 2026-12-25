@@ -42,6 +42,9 @@ wait_for() {
     return 1
 }
 say() { echo "$1" >&3; }
+# The answer to the test game's own "which memory card?" question.
+export TEST_GAME_PICKS=$W/pick
+pick() { echo "$1" >"$W/pick.new" && mv "$W/pick.new" "$W/pick"; }
 # count <regex>: occurrences logged so far (to wait for the next one with wait_for).
 count() { grep -cE "$1" "$LOG"; }
 
@@ -196,13 +199,13 @@ check "back to the insert screen, no paused menu" wait_for "INSERT SCREEN" $((ci
 check "no 'safe to remove' for a cartridge already out" [ "$(grep -c "SAFE TO REMOVE" "$LOG")" -eq 1 ]
 check "card counter moved on from $STAGED" [ "$(cat "$(mounted_at card)/saves/$CART_ID/save/counter.txt")" -gt "$STAGED" ]
 
-echo "== two cards: the game asks, the shell's picker answers"
+echo "== two cards: the game asks, the game's own question is answered"
 A_BEFORE=$(cat "$(mounted_at card)/saves/$CART_ID/save/counter.txt")
 plug cardb
 check "second card detected" wait_for 'card: memory card "Card A"' 3
 plug cart
 check "the game asks which card to load from" wait_for 'CHOOSE CARD to load: 1\) Card A \[has a save\]  2\) Card B  3\) Internal memory'
-say "card 2"
+pick 2
 check "saves go to Card B" wait_for 'info: Saves go to memory card "Card B"'
 sleep 2.2
 say quit
@@ -213,7 +216,7 @@ check "Card A's save untouched" [ "$(cat "$(mounted_at card)/saves/$CART_ID/save
 unplug cart
 plug cart
 check "asks again on the next boot" wait_for 'CHOOSE CARD to load' 2
-say "card 1"
+pick 1
 check "loads Card A's save" wait_for "game \| test-game: card chosen: Card A \(counter $A_BEFORE\)"
 say quit
 wait_for "SAFE TO REMOVE" 3 >/dev/null
@@ -222,9 +225,9 @@ unplug cart
 echo "== a two-card game: slot 2 is player 2's card"
 plug cart2
 check "slot 1 asked as usual" wait_for 'CHOOSE CARD to load: 1\) Card A  2\) Card B  3\) Internal memory'
-say "card 1"
+pick 1
 check "slot 2 offers only what slot 1 isn't using" wait_for 'CHOOSE CARD for slot 2 to load: 1\) Card B  2\) Internal memory'
-say "card 1"
+pick 1
 check "slot 2 gets Card B" wait_for 'info: Slot 2 saves go to memory card "Card B"'
 check "the game got slot 2's save dir" wait_for 'game \| test-game: slot 2 card: Card B'
 check "one sync writes both cards" wait_for 'SAVED to memory card "Card A" and memory card "Card B"' 1 20
@@ -241,9 +244,9 @@ echo "== pull player 2's card mid-game"
 c1=$(count 'CHOOSE CARD to load'); c2=$(count 'CHOOSE CARD for slot 2')
 plug cart2
 wait_for 'CHOOSE CARD to load' $((c1 + 1)) >/dev/null
-say "card 1"
+pick 1
 wait_for 'CHOOSE CARD for slot 2' $((c2 + 1)) >/dev/null
-say "card 1"
+pick 1
 check "player 2's save loaded" wait_for "game \| test-game: slot 2 card: Card B \(counter $P2\)"
 sleep 1.5
 unplug cardb
@@ -261,9 +264,9 @@ echo "== player 2 without a card"
 c1=$(count 'CHOOSE CARD to load'); c2=$(count 'CHOOSE CARD for slot 2')
 plug cart2
 wait_for 'CHOOSE CARD to load' $((c1 + 1)) >/dev/null
-say "card 1"
+pick 1
 wait_for 'CHOOSE CARD for slot 2' $((c2 + 1)) >/dev/null
-say "card cancel"
+pick cancel
 check "slot 2 left empty" wait_for 'game \| test-game: slot 2 card: \(none\)'
 say quit
 wait_for "SAFE TO REMOVE" 6 >/dev/null
@@ -276,13 +279,13 @@ plug cardd
 wait_for 'card: memory card' $((n + 2)) >/dev/null
 plug cart4
 check "slot 1 offers all four cards" wait_for 'CHOOSE CARD to load: 1\) Card A  2\) Card B  3\) Card C  4\) Card D  5\) Internal memory'
-say "card 1"
-check "slot 2 leaves out Card A" wait_for 'CHOOSE CARD for slot 2 to load: 1\) Card B  2\) Card C  3\) Card D  4\) Internal memory  '
-say "card 1"
-check "slot 3 leaves out Cards A and B" wait_for 'CHOOSE CARD for slot 3 to load: 1\) Card C  2\) Card D  3\) Internal memory  '
-say "card 1"
-check "slot 4 leaves out Cards A, B and C" wait_for 'CHOOSE CARD for slot 4 to load: 1\) Card D  2\) Internal memory  '
-say "card 1"
+pick 1
+check "slot 2 leaves out Card A" wait_for 'CHOOSE CARD for slot 2 to load: 1\) Card B  2\) Card C  3\) Card D  4\) Internal memory\.'
+pick 1
+check "slot 3 leaves out Cards A and B" wait_for 'CHOOSE CARD for slot 3 to load: 1\) Card C  2\) Card D  3\) Internal memory\.'
+pick 1
+check "slot 4 leaves out Cards A, B and C" wait_for 'CHOOSE CARD for slot 4 to load: 1\) Card D  2\) Internal memory\.'
+pick 1
 check "the game got slot 4's save dir" wait_for 'game \| test-game: slot 4 card: Card D'
 check "one sync writes all four cards" wait_for 'SAVED to memory card "Card A" and memory card "Card B" and memory card "Card C" and memory card "Card D"' 1 20
 

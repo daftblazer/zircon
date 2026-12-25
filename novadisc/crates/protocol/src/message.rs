@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::device::DeviceUpdate;
+
 /// Player → game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -11,7 +13,7 @@ pub enum Command {
     Reset,
     FlushSaves,
     Quit,
-    /// Reply to [`Event::ChooseCard`]: the card's name, or `None` if the player cancelled.
+    /// Ends an [`Event::ChooseCard`]: the card's name, or `None` if the person cancelled.
     CardChosen {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         card: Option<String>,
@@ -22,6 +24,32 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         save_dir: Option<String>,
     },
+    /// Reply to [`Event::ChooseCard`] when there is a choice: the places the game may offer. Sent again
+    /// when cards come or go, until the game answers with [`Event::PickCard`].
+    Cards {
+        #[serde(default = "slot_one", skip_serializing_if = "is_slot_one")]
+        slot: u8,
+        cards: Vec<CardInfo>,
+    },
+    /// The device's state, whole, whenever it changed.
+    Device(DeviceUpdate),
+}
+
+/// A place the game may offer in its "which memory card?" question.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardInfo {
+    /// For [`Event::PickCard`]; never shown.
+    pub id: String,
+    /// The name to show.
+    pub name: String,
+    /// The player's own storage rather than a memory card.
+    #[serde(default)]
+    pub internal: bool,
+    /// It holds a save of this game.
+    #[serde(default)]
+    pub has_save: bool,
+    #[serde(default)]
+    pub free_bytes: u64,
 }
 
 fn slot_one() -> u8 {
@@ -61,12 +89,19 @@ pub enum Event {
         fatal: bool,
     },
     Exited,
-    /// The game wants the player to pick a memory card.
+    /// The game wants to load from or save to a memory card.
     ChooseCard {
         purpose: CardPurpose,
         /// Which card slot (1 unless the game uses several cards at once).
         #[serde(default = "slot_one", skip_serializing_if = "is_slot_one")]
         slot: u8,
+    },
+    /// The answer to [`Command::Cards`]: the place's `id`, or `None` if the person cancelled.
+    PickCard {
+        #[serde(default = "slot_one", skip_serializing_if = "is_slot_one")]
+        slot: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
     },
 }
 
@@ -91,6 +126,8 @@ impl Command {
             Command::FlushSaves => "flush_saves",
             Command::Quit => "quit",
             Command::CardChosen { .. } => "card_chosen",
+            Command::Cards { .. } => "cards",
+            Command::Device(_) => "device",
         }
     }
 
@@ -127,6 +164,7 @@ impl Event {
             Event::Error { .. } => "error",
             Event::Exited => "exited",
             Event::ChooseCard { .. } => "choose_card",
+            Event::PickCard { .. } => "pick_card",
         }
     }
 }
@@ -208,6 +246,40 @@ mod tests {
                 slot: 2,
                 save_dir: Some("/s/slot2".into())
             })
+        );
+    }
+
+    #[test]
+    fn the_game_can_ask_which_card_itself() {
+        assert_eq!(
+            Event::ChooseCard {
+                purpose: CardPurpose::Load,
+                slot: 1
+            }
+            .to_line(),
+            "{\"event\":\"choose_card\",\"purpose\":\"load\"}\n"
+        );
+        let cards = Command::Cards {
+            slot: 1,
+            cards: vec![CardInfo {
+                id: "card:1".into(),
+                name: "Anna's Card".into(),
+                internal: false,
+                has_save: true,
+                free_bytes: 5,
+            }],
+        };
+        assert_eq!(Command::parse(&cards.to_line()), Some(cards));
+        assert_eq!(
+            Event::parse("{\"event\":\"pick_card\",\"id\":\"card:1\"}"),
+            Some(Event::PickCard {
+                slot: 1,
+                id: Some("card:1".into())
+            })
+        );
+        assert_eq!(
+            Event::PickCard { slot: 2, id: None }.to_line(),
+            "{\"event\":\"pick_card\",\"slot\":2}\n"
         );
     }
 

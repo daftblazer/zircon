@@ -34,6 +34,67 @@ pub enum NdCmd {
     /// The answer to `nd_choose_card`: `nd_chosen_card` names the card (NULL: cancelled). After a
     /// load request, read the save dir again.
     CardChosen = 6,
+    /// After `nd_choose_card`, when there is more than one place: ask the person with the game's
+    /// own UI (`nd_cards_len`, `nd_card`) and answer with `nd_pick_card`. Comes again, with a new
+    /// list, when cards come or go meanwhile; the list may then be empty ("insert a memory card").
+    Cards = 7,
+    /// The device's state changed: see `nd_device`.
+    Device = 8,
+}
+
+/// A place the game may offer (`nd_card`). The strings are valid until exit.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct NdCardInfo {
+    /// The name to show, as the person named the card.
+    pub name: *const c_char,
+    /// The player's own storage rather than a memory card.
+    pub internal: bool,
+    /// It holds a save of this game.
+    pub has_save: bool,
+    pub free_bytes: u64,
+}
+
+/// How the device is powered.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NdPower {
+    /// No battery.
+    Mains = 0,
+    /// Plugged in, and the supply covers full load.
+    Fast = 1,
+    /// Plugged in, but the battery may still drain.
+    Slow = 2,
+    /// Not plugged in.
+    Battery = 3,
+}
+
+/// Which graphics the game should use now.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NdMode {
+    /// Its best graphics.
+    Full = 0,
+    /// The graphics that save power.
+    Saver = 1,
+}
+
+/// The device's state (`nd_device`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NdDevice {
+    /// The one field most games need: follow it, and don't work it out from the others.
+    pub mode: NdMode,
+    pub power: NdPower,
+    /// A handheld, docked or not.
+    pub handheld: bool,
+    /// The picture goes to an external screen.
+    pub docked: bool,
+    /// The screen in use, as the game sees it. 0 = not known.
+    pub width: u32,
+    pub height: u32,
+    /// In Hz. 0 = not known.
+    pub refresh: u32,
 }
 
 /// Why the game asks for a memory card (`nd_choose_card`).
@@ -166,11 +227,15 @@ pub extern "C" fn nd_poll() -> NdCmd {
             CHOSEN_SLOT.store(slot, std::sync::atomic::Ordering::SeqCst);
             NdCmd::CardChosen
         }
+        Some(Command::Cards { .. }) => NdCmd::Cards,
+        Some(Command::Device(_)) => NdCmd::Device,
     }
 }
 
-/// Asks the shell for its memory card picker, at the moment the original game asked which card
-/// to use. Keep running and polling; `nd_poll` returns `ND_CMD_CARD_CHOSEN` with the answer.
+/// Call it at the moment the game loads or saves (Load Game, or at boot for a game that reads its
+/// card then). With more than one place to choose from, `nd_poll` returns `ND_CMD_CARDS`: the game
+/// asks the person and calls `nd_pick_card`. `ND_CMD_CARD_CHOSEN` ends it either way; with one
+/// place it comes at once. Keep running and polling meanwhile.
 #[unsafe(no_mangle)]
 pub extern "C" fn nd_choose_card(purpose: NdCard) {
     crate::choose_card(match purpose {
@@ -190,6 +255,82 @@ pub extern "C" fn nd_choose_card_slot(slot: c_int, purpose: NdCard) {
             NdCard::Save => crate::CardPurpose::Save,
         },
     );
+}
+
+/// How many places `nd_card` lists, after `ND_CMD_CARDS`.
+#[unsafe(no_mangle)]
+pub extern "C" fn nd_cards_len() -> usize {
+    crate::cards().len()
+}
+
+/// The slot the list is for (1 for games with one card).
+#[unsafe(no_mangle)]
+pub extern "C" fn nd_cards_slot() -> c_int {
+    crate::cards_slot() as c_int
+}
+
+/// Place `index` of the list into `out`. False when there is no such place.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nd_card(index: usize, out: *mut NdCardInfo) -> bool {
+    let cards = crate::cards();
+    let Some(c) = cards.get(index).filter(|_| !out.is_null()) else {
+        return false;
+    };
+    let name = c.name.replace('\0', " ");
+    let Some(name) = crate::cached_cstring(format!("card:{name}"), &name) else {
+        return false;
+    };
+    unsafe {
+        out.write(NdCardInfo {
+            name,
+            internal: c.internal,
+            has_save: c.has_save,
+            free_bytes: c.free_bytes,
+        })
+    };
+    true
+}
+
+/// The person's answer to `ND_CMD_CARDS`: an index into the list, or -1 if they cancelled. False
+/// when there is no such place (nothing is sent; ask again).
+#[unsafe(no_mangle)]
+pub extern "C" fn nd_pick_card(index: c_int) -> bool {
+    crate::pick_card(usize::try_from(index).ok())
+}
+
+/// The device's state now: from the config at start, then as of the last `ND_CMD_DEVICE`. Never
+/// NULL. What it points to doesn't change; call it again for the new state.
+#[unsafe(no_mangle)]
+pub extern "C" fn nd_device() -> *const NdDevice {
+    static CURRENT: Mutex<Option<&'static NdDevice>> = Mutex::new(None);
+    let d = crate::device();
+    let now = NdDevice {
+        mode: match d.mode {
+            crate::Mode::Full => NdMode::Full,
+            crate::Mode::Saver => NdMode::Saver,
+        },
+        power: match d.power {
+            crate::Power::Mains => NdPower::Mains,
+            crate::Power::Fast => NdPower::Fast,
+            crate::Power::Slow => NdPower::Slow,
+            crate::Power::Battery => NdPower::Battery,
+        },
+        handheld: d.handheld,
+        docked: d.docked,
+        width: d.width,
+        height: d.height,
+        refresh: d.refresh,
+    };
+    let mut current = CURRENT.lock().unwrap();
+    match *current {
+        Some(c) if *c == now => c,
+        // Leaked on purpose: a few bytes per change, so older pointers stay valid.
+        _ => {
+            let new: &'static NdDevice = Box::leak(Box::new(now));
+            *current = Some(new);
+            new
+        }
+    }
 }
 
 /// The slot answered by the last `ND_CMD_CARD_CHOSEN` (1 for games with one card).

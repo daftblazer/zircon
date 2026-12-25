@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::device::Device;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct GameConfig {
@@ -9,6 +11,8 @@ pub struct GameConfig {
     pub audio: Audio,
     pub input: Input,
     pub locale: Locale,
+    /// The state at start; later changes come as `device` messages.
+    pub device: Device,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -79,5 +83,6 @@ mod tests {
         assert_eq!(partial.display.width, 1280);
         assert_eq!(partial.audio.volume, 100);
         assert_eq!(partial.locale.language, "");
+        assert_eq!(partial.device, Device::default());
     }
 }

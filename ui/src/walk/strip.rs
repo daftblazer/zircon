@@ -282,20 +282,6 @@ pub fn run(
         st.strip(&mut s, "save-added", &[change(0, restore_save)], 420);
         drop(s);
     }
-    // A question over the game (the card picker) leaves.
-    if st.any(&["picker-close"]) {
-        let mut s = session_of("picker", work, 5, look, log);
-        st.strip(
-            &mut s,
-            "picker-close",
-            &[change(0, |a| {
-                a.walk_ui(zircon_console::Ui::CardPickerClosed)
-            })],
-            420,
-        );
-        drop(s);
-    }
-
     // The home screen with a disc: the pane leaves when the disc is pulled and arrives when it
     // goes back, the status pill changes its card, and a start hands over to the loading screen.
     if st.any(&[

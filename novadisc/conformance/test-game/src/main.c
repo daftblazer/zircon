@@ -5,17 +5,23 @@
  * Game dir:  title.txt (shown on screen); slots.txt containing 2-4 makes it a game for that
  *            many memory cards (one per player)
  * Save dir:  counter.txt (seconds played), per card slot
- * Controls:  A / Enter saves now. Everything else belongs to the player.
+ * Controls:  A / Enter saves now; up / down, A / Enter and B / Escape answer the card question.
+ *            Everything else belongs to the player.
  * Cards:     at boot, before nd_ready, it asks which memory card to load from (nd_choose_card),
- *            as a console game reads its card at boot, and sends ready once the player answers. A game with
+ *            as a console game reads its card at boot. When the player lists several places
+ *            (ND_CMD_CARDS) the game asks the person itself (draw_cards, choose_key), and sends
+ *            ready once ND_CMD_CARD_CHOSEN came. A game with
  *            more cards then asks for slot 2, 3... in turn (one per player); each player's counter
  *            counts along while their slot has a card.
  * Language:  logs the player's language (locale.language), as a game with several languages
  *            would start in it.
+ * Device:    logs nd_device() at start and on ND_CMD_DEVICE, and draws calmer colors in saver mode.
  * Reset:     nd_reexec: the program starts over in the same process, connection kept, as a
  *            recompiled game would.
  * Cache:     counts its launches in launches.txt in the cache dir (nd_cache_dir).
  * Testing:   readfile.txt in the game folder lists files read in full once ready (read_named_files);
+ *            TEST_GAME_PICKS names a file with an answer to the card question (a number from 1, or
+ *            "cancel"), read and deleted while the game asks;
  *            TEST_GAME_IGNORE_QUIT=1 makes it ignore quit (to test the player's SIGTERM path); a title.txt
  *            of "FAIL: <reason>" fails at start with that reason. */
 
@@ -35,8 +41,10 @@ typedef struct {
     long long saved_value;  /* counter as last written */
     double play_time;       /* seconds, fractional part feeds the counter */
     bool paused;
-    bool choosing;          /* waiting for the shell's card picker */
-    char card[64];          /* the card the shell picked */
+    bool choosing;          /* waiting for a memory card */
+    bool asking;            /* the "which memory card?" question is on screen */
+    size_t row;             /* the question's highlighted row; the last one is Cancel */
+    char card[64];          /* the chosen card */
     int slots;              /* card slots the game uses (1-4) */
     struct {                /* players 2-4: index = slot */
         bool has;           /* the slot has a card */
@@ -201,11 +209,74 @@ static void text(SDL_Renderer *r, float scale, float x, float y, const char *s) 
     SDL_SetRenderScale(r, 1, 1);
 }
 
+/* The card question's rows: every place, then Cancel ("No card" for a second player). */
+static void draw_cards(SDL_Renderer *r, const Game *g, float unit, float y) {
+    char line[160];
+    size_t n = nd_cards_len();
+    if (n == 0) snprintf(line, sizeof line, "Insert a memory card");
+    else if (nd_cards_slot() > 1) snprintf(line, sizeof line, "Player %d: choose a memory card", nd_cards_slot());
+    else snprintf(line, sizeof line, "Choose a memory card");
+    text(r, unit * 0.8f, unit * 6, y, line);
+    for (size_t i = 0; i <= n; i++) {
+        NdCardInfo c;
+        if (i < n && nd_card(i, &c))
+            snprintf(line, sizeof line, "%c %s%s", i == g->row ? '>' : ' ', c.name, c.has_save ? "  (has a save)" : "");
+        else
+            snprintf(line, sizeof line, "%c %s", i == g->row ? '>' : ' ', nd_cards_slot() > 1 ? "No card" : "Cancel");
+        text(r, unit * 0.5f, unit * 8, y + unit * (float)(9 + 6 * i), line);
+    }
+}
+
+/* The list as one log line, for the tests. */
+static void log_cards(void) {
+    char line[1024];
+    size_t at = 0;
+    if (nd_cards_slot() > 1) at = (size_t)snprintf(line, sizeof line, " for slot %d", nd_cards_slot());
+    at += (size_t)snprintf(line + at, sizeof line - at, " to load:");
+    NdCardInfo c;
+    for (size_t i = 0; nd_card(i, &c) && at < sizeof line; i++)
+        at += (size_t)snprintf(line + at, sizeof line - at, "%s%zu) %s%s", i ? "  " : " ", i + 1, c.name, c.has_save ? " [has a save]" : "");
+    fprintf(stderr, "test-game: CHOOSE CARD%s.\n", line);
+}
+
+/* Row `row` is the person's answer. */
+static void answer_cards(Game *g, size_t row) {
+    g->asking = !nd_pick_card(row < nd_cards_len() ? (int)row : -1);
+}
+
+/* A key while the question is up: -1 up, 1 down, 0 choose. */
+static void choose_key(Game *g, int step) {
+    size_t rows = nd_cards_len() + 1;
+    if (step == 0) answer_cards(g, g->row);
+    else g->row = (g->row + (step > 0 ? 1 : rows - 1)) % rows;
+}
+
+/* Testing: an answer from the file TEST_GAME_PICKS names. */
+static void read_pick(Game *g) {
+    const char *path = getenv("TEST_GAME_PICKS");
+    char word[16] = "";
+    FILE *f = path ? fopen(path, "r") : NULL;
+    if (!f) return;
+    bool got = fscanf(f, "%15s", word) == 1;
+    fclose(f);
+    if (!got) return;
+    remove(path);
+    int n = atoi(word);
+    answer_cards(g, n > 0 ? (size_t)n - 1 : nd_cards_len());
+}
+
+static void log_device(void) {
+    static const char *const power[] = {"mains", "fast", "slow", "battery"};
+    const NdDevice *d = nd_device();
+    fprintf(stderr, "test-game: device: %s, %s, %s%s, %ux%u at %u Hz\n", d->mode == ND_MODE_SAVER ? "saver" : "full",
+            power[d->power], d->handheld ? "handheld" : "console", d->docked ? ", docked" : "", d->width, d->height, d->refresh);
+}
+
 static void draw(SDL_Renderer *r, const Game *g) {
     int w, h;
     SDL_GetCurrentRenderOutputSize(r, &w, &h);
     Uint8 cr, cg, cb;
-    hsv(SDL_fmod(g->play_time * g->hue_speed, 360.0), 0.55, g->paused ? 0.25 : 0.75, &cr, &cg, &cb);
+    hsv(SDL_fmod(g->play_time * g->hue_speed, 360.0), nd_device()->mode == ND_MODE_SAVER ? 0.25 : 0.55, g->paused ? 0.25 : 0.75, &cr, &cg, &cb);
     SDL_SetRenderDrawColor(r, cr, cg, cb, 255);
     SDL_RenderClear(r);
 
@@ -213,11 +284,15 @@ static void draw(SDL_Renderer *r, const Game *g) {
     char line[160];
     SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
     text(r, unit * 0.5f, unit * 6, unit * 6, g->title);
+    if (g->asking) {
+        draw_cards(r, g, unit, unit * 22);
+        SDL_RenderPresent(r);
+        return;
+    }
     snprintf(line, sizeof line, "%lld", g->counter);
     text(r, unit * 3.0f, unit * 6, (float)h * 0.4f, line);
     text(r, unit * 0.35f, unit * 6, (float)h * 0.4f + unit * 28, "seconds played");
     if (g->paused) text(r, unit * 1.2f, unit * 6, (float)h * 0.75f, "PAUSED");
-    if (g->choosing) text(r, unit * 0.8f, unit * 6, (float)h * 0.75f, "Choose a memory card...");
     if (g->card[0]) text(r, unit * 0.35f, unit * 6, unit * 14, g->card);
     for (int k = 2; k <= g->slots; k++) {
         if (g->p[k].has) snprintf(line, sizeof line, "Player %d: %lld s  (%s)", k, g->p[k].counter, g->p[k].card);
@@ -278,13 +353,15 @@ int main(int argc, char **argv) {
 
     touch_cache();
     draw(ren, &g);
-    /* Like a console game reading its card at boot: ask before ready; ready once answered. The
-     * shell answers at once when there is only one place to load from. */
+    /* Like a console game reading its card at boot: before ready; ready once a card is chosen. With
+     * only one place to load from it is chosen at once and nobody is asked. */
     bool ready_sent = false;
     g.choosing = true;
     nd_choose_card(ND_CARD_LOAD);
     fprintf(stderr, "test-game: running \"%s\" from %lld s (%s)\n", g.title, g.counter,
             nd_connected() ? "connected" : "standalone");
+
+    log_device();
 
     double last = now_s();
     bool running = true;
@@ -299,7 +376,15 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "test-game: %s; resetting in-process\n", nd_last_error());
                 boot(&g); ready_sent = false; g.choosing = true; nd_choose_card(ND_CARD_LOAD);
                 break;
+            case ND_CMD_CARDS:
+                g.asking = true;
+                if (g.row > nd_cards_len()) g.row = 0;
+                log_cards();
+                break;
+            case ND_CMD_DEVICE: log_device(); break;
             case ND_CMD_CARD_CHOSEN: {
+                g.asking = false;
+                g.row = 0;
                 const char *card = nd_chosen_card();
                 int k = nd_chosen_slot();
                 if (k >= 2 && k <= g.slots) {
@@ -333,8 +418,29 @@ int main(int argc, char **argv) {
             case ND_CMD_NONE: break;
             }
         }
+        if (g.asking && !g.paused) read_pick(&g);
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            if (g.asking && !g.paused && e.type == SDL_EVENT_KEY_DOWN) {
+                switch (e.key.key) {
+                case SDLK_UP: choose_key(&g, -1); break;
+                case SDLK_DOWN: choose_key(&g, 1); break;
+                case SDLK_RETURN: case SDLK_KP_ENTER: if (!e.key.repeat) choose_key(&g, 0); break;
+                case SDLK_ESCAPE: answer_cards(&g, nd_cards_len()); break;
+                default: break;
+                }
+                continue;
+            }
+            if (g.asking && !g.paused && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                switch (e.gbutton.button) {
+                case SDL_GAMEPAD_BUTTON_DPAD_UP: choose_key(&g, -1); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN: choose_key(&g, 1); break;
+                case SDL_GAMEPAD_BUTTON_SOUTH: choose_key(&g, 0); break;
+                case SDL_GAMEPAD_BUTTON_EAST: answer_cards(&g, nd_cards_len()); break;
+                default: break;
+                }
+                continue;
+            }
             switch (e.type) {
             case SDL_EVENT_QUIT: running = false; break;
             case SDL_EVENT_GAMEPAD_ADDED: SDL_OpenGamepad(e.gdevice.which); break;

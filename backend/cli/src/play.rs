@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use clap::Args;
-use novadisc_protocol::{CardPurpose, GameConfig};
+use novadisc_protocol::GameConfig;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
 use zircon_console::{CardStatus, ConsoleConfig, Input, Ui};
@@ -192,14 +192,6 @@ pub async fn play(a: PlayArgs) -> Result<bool> {
             other if other.starts_with("delete-install ") => {
                 Input::DeleteInstall(other[15..].trim().into())
             }
-            "card cancel" => Input::ChooseCard(None),
-            other if other.starts_with("card ") => match other[5..].trim().parse::<usize>() {
-                Ok(n) if n >= 1 => Input::ChooseCard(Some(n - 1)),
-                _ => {
-                    println!("? card <number> or card cancel");
-                    continue;
-                }
-            },
             // What logind's PrepareForSleep / PrepareForShutdown do (power::watch).
             "sleep" | "poweroff" => {
                 let kind = if line.trim() == "sleep" {
@@ -285,39 +277,7 @@ fn describe(u: &Ui) -> String {
         Ui::CoreOutput { line } => format!("game | {line}"),
         Ui::Info { message } => format!("info: {message}"),
         Ui::Log { message } => format!("log: {message}"),
-        Ui::ChooseCard {
-            slot,
-            purpose,
-            options,
-        } => {
-            let list: Vec<String> = options
-                .iter()
-                .enumerate()
-                .map(|(i, o)| {
-                    format!(
-                        "{}) {}{}",
-                        i + 1,
-                        o.name,
-                        if o.has_save { " [has a save]" } else { "" }
-                    )
-                })
-                .collect();
-            format!(
-                "CHOOSE CARD{} to {}: {}  (type: card <n> | card cancel)",
-                if *slot == 1 {
-                    String::new()
-                } else {
-                    format!(" for slot {slot}")
-                },
-                if *purpose == CardPurpose::Load {
-                    "load"
-                } else {
-                    "save"
-                },
-                list.join("  ")
-            )
-        }
-        Ui::CardPickerClosed => "card picker closed".into(),
+        Ui::GameAsks => "THE GAME ASKS for a memory card".into(),
         Ui::SaveManager { places, drives } => {
             let list: Vec<String> = places
                 .iter()

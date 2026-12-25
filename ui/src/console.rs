@@ -270,7 +270,6 @@ pub fn input_for(name: &str, arg: &str) -> Option<Input> {
         }
         "delete-install" => Input::DeleteInstall(arg_s()),
         "ui-ready" => Input::UiReady,
-        "card" => Input::ChooseCard(arg.parse::<usize>().ok()),
         "copy" | "move" => {
             let v = json();
             let (cart_id, from, to) = (field(&v, "cart_id"), field(&v, "from"), field(&v, "to"));
@@ -307,8 +306,6 @@ mod tests {
     #[test]
     fn actions_map_to_inputs() {
         assert_eq!(input_for("menu", ""), Some(Input::OpenMenu));
-        assert_eq!(input_for("card", "2"), Some(Input::ChooseCard(Some(2))));
-        assert_eq!(input_for("card", "cancel"), Some(Input::ChooseCard(None)));
         assert_eq!(input_for("volume", "35"), Some(Input::SetVolume(35)));
         assert_eq!(input_for("eject-disc", ""), Some(Input::EjectDisc));
         assert_eq!(input_for("nope", ""), None);

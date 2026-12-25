@@ -1,13 +1,13 @@
 # Console protocol
 
 Protocol version **0**. This is the optional protocol a game speaks with its player (Zircon). Windows games
-don't use it; it is for native ports that want Zircon's pausing and memory-card picker. It is
+don't use it; it is for native ports that want Zircon's pausing and a choice of memory cards. It is
 used only when the game's launch entry says `protocol = 0` (see `disc-format.md`). A game that
 does not speak it is an ordinary program: Zircon starts it and asks nothing more.
 
-A game that speaks it gets what a console gives a game: pausing (for sleep and the console's own screens), save handling and a memory
-card choice, all drawn and done by the player. The game stays in charge of its own menus, settings
-and saves. The player (the "frontend" below) launches the game, which plays fullscreen and is
+A game that speaks it gets what a console gives a game: pausing (for sleep and the console's own screens), save handling and the
+list of memory cards. The game stays in charge of its own menus, settings and saves, and asks the
+person which card to use itself. The player (the "frontend" below) launches the game, which plays fullscreen and is
 controlled over a Unix socket.
 
 Words: **must**, **should**, **may** as in `disc-format.md`. Changes to this file land
@@ -56,7 +56,7 @@ the socket and are handled once the new program polls.
 The player creates a `SOCK_STREAM` Unix socket, listens on it, and launches the game. The game
 connects within **10 s** of starting, or the player may kill it and report it as broken. There is
 exactly one connection per launch (kept across `nd_reexec`). After connecting, the game sends
-`ready` within **10 s**; that clock stops while a card picker the game asked for is open (see
+`ready` within **10 s**; that clock stops while the game asks which memory card to use (see
 Memory cards).
 
 Messages are JSON objects, one per line: UTF-8, terminated by `\n`, at most 64 KiB per line.
@@ -71,7 +71,9 @@ Both sides must ignore unknown fields and messages whose `cmd`/`event` they do n
 | `reset` | | Restart the title as if freshly launched (unsaved progress is lost), then send `ready` again. The paused state is cleared by a reset. |
 | `flush_saves` | | Finish every pending save write, then reply `saved`, even when there was nothing to write. |
 | `quit` | | Flush saves (sending `saved`), send `exited`, close the socket and exit with status 0 within **5 s**. |
-| `card_chosen` | `card` (string, optional), `slot` (number, default 1), `save_dir` (string, slot 2 and up) | Reply to `choose_card`: the name of the card picked, or no `card` if the player cancelled. For `load`, the slot's save dir now holds that card's save (or is empty); read it again. For slot 2 and up, `save_dir` is that slot's save dir (absent when no card was chosen). |
+| `cards` | `cards` (list of `id`, `name`, `internal`, `has_save`, `free_bytes`), `slot` (number, default 1) | Reply to `choose_card` when there is a choice: the places the game may offer. Sent again when cards come or go. See Memory cards. |
+| `device` | see Device state | The device's state changed. |
+| `card_chosen` | `card` (string, optional), `slot` (number, default 1), `save_dir` (string, slot 2 and up) | Ends a `choose_card`: the name of the card picked, or no `card` if the person cancelled. For `load`, the slot's save dir now holds that card's save (or is empty); read it again. For slot 2 and up, `save_dir` is that slot's save dir (absent when no card was chosen). |
 
 `pause` while already paused and `resume` while running still get their reply.
 
@@ -85,7 +87,8 @@ Both sides must ignore unknown fields and messages whose `cmd`/`event` they do n
 | `saved` | `files` (array of save-dir-relative paths, optional) | Reply to `flush_saves`, and unsolicited after the game itself finishes writing a save. All listed files are complete on disk. |
 | `error` | `message` (string), `fatal` (bool, default false) | Something went wrong. Fatal: the game exits right after; the player shows the message. Non-fatal: logged. |
 | `exited` | | Last message before a clean exit. |
-| `choose_card` | `purpose` (`"load"` or `"save"`), `slot` (number, default 1) | The game is at the point where the original asked which memory card to use. The player shows its card picker and answers with `card_chosen`. Keep running (and polling) meanwhile. `slot`: see Card slots. |
+| `choose_card` | `purpose` (`"load"` or `"save"`), `slot` (number, default 1) | The game is at the point where the original asked which memory card to use. The player answers with `cards` when there is a choice, else with `card_chosen` at once. Keep running (and polling) meanwhile. `slot`: see Card slots. |
+| `pick_card` | `id` (string, optional), `slot` (number, default 1) | The person's answer to `cards`: the place's `id`, or no `id` if they cancelled. The player answers with `card_chosen`. |
 
 Example session:
 
@@ -100,18 +103,66 @@ Example session:
 -> {"event":"exited"}
 ```
 
+### Device state
+
+The same game runs on a console at a TV and on a handheld (Shard) in a train. The player tells it
+which it is and how much power it may use, so the game changes its graphics by itself.
+
+The state at start is in the config (`[device]`), so the game can pick its graphics before the
+first frame. On every later change the player sends the whole state again:
+
+```
+<- {"cmd":"device","handheld":true,"power":"fast","docked":false,"width":1920,"height":1080,"refresh":120,"mode":"full"}
+```
+
+| Field | Values | Meaning |
+| --- | --- | --- |
+| `mode` | `"full"`, `"saver"` | What the game should do now: its best graphics, or the ones that save power. **The one field most games need.** |
+| `handheld` | bool | The player is a handheld. Doesn't change while the game runs, docked or not. |
+| `power` | `"mains"`, `"fast"`, `"slow"`, `"battery"` | `mains`: no battery. `fast`: plugged in, and the supply covers full load. `slow`: plugged in, but the battery may still drain (a PC's USB port). `battery`: not plugged in. |
+| `docked` | bool | The picture goes to an external screen. |
+| `width`, `height`, `refresh` | numbers | The screen in use, as the game sees it (after any rotation), and its rate in Hz. |
+
+- The player decides `mode`, from power, dock and what the person chose. A game should follow it and
+  not work it out from the other fields; those are for details (larger text on a small screen).
+- By default `mode` is `saver` on `battery` and `slow`, `full` on `fast` and `mains`.
+- The player must wait until a change has held for about 3 s before sending it, so a loose cable
+  doesn't switch the graphics back and forth.
+- There is no reply. A game should apply what it can at once (resolution, frame rate cap, effects)
+  and the rest at its next loading screen. It must not stop, restart or ask the person anything.
+- A change of `mode` must never change how the game plays: speed, rules and saves stay the same.
+- Saves travel between console and handheld. A game with its own graphics settings should keep one
+  set for `full` and one for `saver`, so changing one doesn't change the other. (Settings that belong
+  to one machine: see the `device` proposal in `disc-format.md`.)
+- Missing fields and unknown values: keep what was last known. A game that hears nothing about the
+  device assumes `full`.
+
 ### Memory cards
 
 A game never sees cards, only its save dir. When the game would have asked "which memory card?",
-it sends `choose_card`; the player draws one picker (the same in every game) listing the inserted
-cards and internal memory, and answers `card_chosen`:
+it sends `choose_card`. With more than one place to choose from, the player
+answers with `cards`, the game asks the person in its own style ("Choose a memory card") and sends
+`pick_card`, and the player answers `card_chosen`:
+
+```
+-> {"event":"choose_card","purpose":"load"}
+<- {"cmd":"cards","cards":[{"id":"card:0d4f","name":"Anna's Card","internal":false,"has_save":true,"free_bytes":31000000000},
+                           {"id":"card:77ab","name":"Ben's Card","internal":false,"has_save":false,"free_bytes":31000000000}]}
+-> {"event":"pick_card","id":"card:0d4f"}
+<- {"cmd":"card_chosen","card":"Anna's Card"}
+```
 
 - `load`: the player fills the save dir with that card's save (empty if it has none), and the game
   reads it again.
 - `save`: the next saves go to that card.
 - Either way, the chosen card is where this session's saves go from then on.
-- With one card inserted, or none (internal memory), the player may answer at once without
-  showing anything.
+- With one place to choose from, the player answers `card_chosen` at once, without `cards`: the
+  game shows no question.
+- The names are the ones the people gave their cards. `internal` marks the player's own storage,
+  which the player leaves out when the person turned it off. `has_save`: this game has a save there.
+- When cards come or go while the game asks, the player sends `cards` again with the new list, which
+  may be empty. The game shows the new list. `pick_card` with an `id` that is gone is answered with
+  the current list; without an `id` it means the person cancelled.
 - A game that never asks gets the player's default.
 - A game may ask before `ready`, as console games read their card at boot: the 10 s `ready` clock
   waits for the answer.
@@ -123,8 +174,8 @@ uses several cards at once (player 2's card in slot B, or up to four on a multit
 `choose_card` with `"slot": 2`. Slots are numbered from 1; slot 1 is the `--save-dir`.
 
 - Each slot is a card. A card holds one save per game, so a card (or internal memory) serves one
-  slot at a time: a slot's picker never offers a place another slot is using.
-- For slot 2 and up the player shows the picker whenever there is something to offer; cancelling
+  slot at a time: a slot's list never offers a place another slot is using.
+- For slot 2 and up the question comes whenever there is something to offer; cancelling
   means "no card in this slot". With nothing to offer it answers at once with no card.
 - When a card is chosen for slot 2 and up, `card_chosen` carries that slot's `save_dir`: a folder
   the game reads and writes exactly like `--save-dir`. The game never makes up save paths of its
@@ -165,6 +216,15 @@ vsync = true
 [audio]
 volume = 100           # 0-100, applied on top of the system volume
 
+[device]               # the state at start, see Device state
+handheld = false
+power = "mains"        # mains, fast, slow or battery
+docked = false
+width = 0              # 0 = not known
+height = 0
+refresh = 0
+mode = "full"          # full or saver
+
 [locale]
 language = ""          # the player's language: ISO 639-2 (eng, jpn, ...), "" when it has none
 
@@ -195,7 +255,8 @@ The game reads controllers through SDL, applying the mappings from the config. A
 button combination (for example Back + Start held for 1 s) that opens its menu by sending `pause`.
 A game may see that combo as ordinary input; the game is paused right after.
 
-A game never draws the player's own UI (its settings, save locations or memory card pickers).
+A game never draws the player's own UI (its settings, save management). The question which memory
+card to use is the game's (see Memory cards).
 A game's own menus (title screen, pause and settings menus) are the game's.
 
 ## Game SDK
@@ -227,11 +288,25 @@ int main(int argc, char **argv) {
 
 `nd_poll` never blocks; call it at least once per frame, including while paused.
 `nd_save_file(path, data, len)` writes a save file atomically inside the save dir.
-`nd_choose_card(ND_CARD_LOAD or ND_CARD_SAVE)` asks for the card picker; `nd_poll` later returns
-`ND_CMD_CARD_CHOSEN` and `nd_chosen_card()` gives the card's name (NULL if cancelled).
+`nd_choose_card(ND_CARD_LOAD or ND_CARD_SAVE)` says the game wants a card. When there is a choice,
+`nd_poll` returns `ND_CMD_CARDS`: show the places (`nd_cards_len()`, `nd_card(i, &info)` with `name`,
+`internal`, `has_save`, `free_bytes`) and answer with `nd_pick_card(i)`, or -1 for cancelled. Then, or
+at once when there is no choice, comes `ND_CMD_CARD_CHOSEN`, and `nd_chosen_card()` gives the card's
+name (NULL if cancelled).
 Games with several cards use `nd_choose_card_slot(slot, purpose)`; after `ND_CMD_CARD_CHOSEN`,
 `nd_chosen_slot()` says which slot was answered, `nd_slot_save_dir(slot)` gives its save dir (NULL
 while it has no card) and `nd_slot_save_file(slot, path, data, len)` writes there atomically.
 Config values are read with `nd_config_bool/int/str("display.fullscreen", ...)`.
 `nd_cache_dir()` is the cache dir. `nd_reexec(argv)` restarts the game in place for a reset (see
 Restarting in place); pass it `main`'s `argv`.
+
+For Device state, `nd_poll` returns `ND_CMD_DEVICE` when it changed, and `nd_device()` gives
+the current state at any time after `nd_init` (from the config until the first message; kept across
+`nd_reexec`):
+
+```c
+case ND_CMD_DEVICE: use_graphics(nd_device()->mode == ND_MODE_SAVER ? &low : &high); break;
+```
+
+`NdDevice` has the fields `handheld`, `power`, `docked`, `width`, `height`, `refresh` and `mode`. A game
+run standalone gets the config's defaults.

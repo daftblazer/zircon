@@ -335,7 +335,7 @@ impl GameSession {
                     None => self.pending.push_back(ready()),
                 }
             }
-            Command::CardChosen { .. } => {}
+            Command::CardChosen { .. } | Command::Cards { .. } | Command::Device(_) => {}
         }
         Ok(())
     }

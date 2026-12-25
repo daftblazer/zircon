@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stage 3 session test: a whole session in cage (headless) driven only by a gamepad (the
-# shell's virtual test pad, through the real SDL path): boot, insert, card picker, play, the
+# shell's virtual test pad, through the real SDL path): boot, insert, the game asks for a card, play, the
 # Back + Start dock, save manager, resume, quit, settings and save copying. Checks the console's
 # states in the shell's log and what the screen actually shows (game vs shell) in screenshots.
 #
@@ -48,8 +48,8 @@ wait 4.5; shot $SHOTS/01-insert.png
 run cp -r $W/src/card-a $M/card-a; wait 0.6
 run cp -r $W/src/card-b $M/card-b; wait 0.6
 run cp -r $W/src/cart $M/cart; wait 4
-shot $SHOTS/02-picker.png
-press down; press a; wait 2.5
+shot $SHOTS/02-card-question.png
+run echo 2 >$W/pick; wait 2.5
 shot $SHOTS/03-playing.png
 hold back+start 1.3; wait 1
 shot $SHOTS/04-dock.png
@@ -83,6 +83,7 @@ press left; press b; wait 0.6; press b; wait 0.8
 exit"
 
 # The shell lives over the game the way it does on the console: in gamescope (cage stacks the game on top).
+export TEST_GAME_PICKS=$W/pick
 export COMPOSITOR=${COMPOSITOR:-gamescope}
 echo "== session in headless $COMPOSITOR (screenshots in $SHOTS)"
 timeout 180 tests/headless.sh \
@@ -93,9 +94,8 @@ CART_ID=$(disc_id "$W/src/cart")
 check "boots to the insert screen" seen '"kind":"InsertScreen"'
 check "the UI tells the backend it is up (a new system proves itself)" seen 'act ui-ready'
 check "insert screen on screen" shell_on_screen 01-insert.png
-check "two cards: the game's load request opens the picker" seen '"kind":"ChooseCard","slot":1,"purpose":"load"'
-check "picker on screen (shell over the game)" shell_on_screen 02-picker.png
-check "gamepad picks Card B" seen 'act card 1'
+check "two cards: the game asks which one itself" seen 'CHOOSE CARD to load: 1\) Card A  2\) Card B  3\) Internal memory'
+check "the question is on screen (the loading screen stepped aside)" game_on_screen 02-card-question.png
 check "saves go to Card B" seen 'Saves go to memory card \\"Card B\\"'
 check "the game has the screen while playing" game_on_screen 03-playing.png
 check "Back + Start held 1 s opens the quick dock" seen 'pad combo'
