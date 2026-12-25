@@ -41,6 +41,30 @@
 	status = "okay";
 };
 
+/*
+ * The USB-C port as a USB 2 device, always: the link to the PC mustn't depend on the audio DSP's firmware, which reports the port's
+ * role and which way the plug sits.
+ */
+&usb_1 {
+	dr_mode = "peripheral";
+	/delete-property/ usb-role-switch;
+	maximum-speed = "high-speed";
+	phys = <&usb_1_hsphy>;
+	phy-names = "usb2-phy";
+	qcom,select-utmi-as-pipe-clk;
+};
+
+&{/reserved-memory} {
+	/* The kernel's log of a crash, read after the next start. In the middle of a large free block, where the loader puts nothing. */
+	ramoops@8a0000000 {
+		compatible = "ramoops";
+		reg = <0x8 0xa0000000 0x0 0x200000>;
+		no-map;
+		record-size = <0x20000>;
+		console-size = <0x100000>;
+	};
+};
+
 /* The internal storage stays out of reach until Shard is meant to live there. The kernel has no driver for it either. */
 &ufs_mem_hc { status = "disabled"; };
 &ufs_mem_phy { status = "disabled"; };
@@ -52,7 +76,6 @@
 &mdss_dsi1_phy { status = "disabled"; };
 &pcie0 { status = "disabled"; };
 &pcie0_phy { status = "disabled"; };
-&remoteproc_adsp { status = "disabled"; };
 &remoteproc_cdsp { status = "disabled"; };
 &uart7 { status = "disabled"; };
 &uart14 { status = "disabled"; };

@@ -1,0 +1,301 @@
+//! The development link: a serial port on the USB-C cable, over which the PC (tools/rp6) runs commands and copies files.
+//!
+//! The PC sends one line per request, some followed by raw bytes:
+//!   hello N              -> hello N            (finds the start of the conversation again)
+//!   run SECONDS LEN      + LEN bytes of shell  -> out LEN + bytes, any number of times, then exit CODE
+//!   put MODE LEN PATH    + LEN bytes           -> ok
+//!   kexec                -> ok, then the kernel in /tmp/Image with /tmp/initrd starts, command line from /tmp/cmdline
+//!   guard                -> ok; the same files, but they start when this kernel crashes (needs crashkernel= at the start)
+//!   reboot [REASON]      -> ok, then restarts; REASON "bootloader" opens the loader's menu and fastboot
+//!   off, stall           -> ok, then switches off, or looks like a main loop that stands still
+//! Anything that fails answers: error TEXT
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const GADGET: &str = "/sys/kernel/config/usb_gadget/shard";
+const PORT: &str = "/dev/ttyGS0";
+/// A request whose bytes stop coming for this long is dropped.
+const STALLED: Duration = Duration::from_secs(5);
+
+const KEXEC_FILE_ON_CRASH: libc::c_ulong = 2;
+
+/// What the main loop has to do.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Wish {
+    Off,
+    Reboot(Option<String>),
+    Kexec,
+    Stall,
+}
+
+static WISH: Mutex<Option<Wish>> = Mutex::new(None);
+static LAST_USE: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn wish() -> Option<Wish> {
+    WISH.lock().unwrap().take()
+}
+
+/// When the PC last asked for something.
+pub fn last_use() -> Option<Instant> {
+    *LAST_USE.lock().unwrap()
+}
+
+pub fn start() {
+    let _ = std::thread::Builder::new().name("link".into()).spawn(|| {
+        let mut said = String::new();
+        loop {
+            match gadget().and_then(|()| serve(PORT)) {
+                Ok(()) => {}
+                Err(e) if e != said => {
+                    crate::say(&format!("USB link: {e}"));
+                    said = e;
+                }
+                Err(_) => {}
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+}
+
+/// Makes the device a USB serial port, once the port's driver is there.
+fn gadget() -> Result<(), String> {
+    let udc = fs::read_dir("/sys/class/udc")
+        .ok()
+        .and_then(|mut d| d.next()?.ok())
+        .ok_or("no USB device controller yet")?
+        .file_name()
+        .to_string_lossy()
+        .into_owned();
+    if fs::read_to_string(format!("{GADGET}/UDC")).is_ok_and(|s| !s.trim().is_empty()) {
+        return Ok(());
+    }
+    crate::mount("configfs", "/sys/kernel/config", "configfs", 0);
+    let err = |what: &str, e: std::io::Error| format!("{what}: {e}");
+    for d in ["strings/0x409", "configs/c.1/strings/0x409", "functions/acm.usb0"] {
+        fs::create_dir_all(format!("{GADGET}/{d}")).map_err(|e| err(d, e))?;
+    }
+    for (f, v) in [
+        ("idVendor", "0x1d6b"),
+        ("idProduct", "0x0104"),
+        ("strings/0x409/manufacturer", "Shard"),
+        ("strings/0x409/product", "Shard link"),
+        ("strings/0x409/serialnumber", "shard"),
+        ("configs/c.1/strings/0x409/configuration", "link"),
+        ("configs/c.1/MaxPower", "500"),
+    ] {
+        fs::write(format!("{GADGET}/{f}"), v).map_err(|e| err(f, e))?;
+    }
+    match symlink(format!("{GADGET}/functions/acm.usb0"), format!("{GADGET}/configs/c.1/acm.usb0")) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(err("function", e)),
+        _ => {}
+    }
+    fs::write(format!("{GADGET}/UDC"), &udc).map_err(|e| err("UDC", e))?;
+    crate::say(&format!("USB link on {udc}"));
+    Ok(())
+}
+
+struct Port {
+    f: File,
+    buf: Vec<u8>,
+}
+
+impl Port {
+    fn open(path: &str) -> std::io::Result<Self> {
+        let f = OpenOptions::new().read(true).write(true).custom_flags(libc::O_NOCTTY).open(path)?;
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(f.as_raw_fd(), &mut t) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            libc::cfmakeraw(&mut t);
+            // A read returns with nothing after half a second.
+            t.c_cc[libc::VMIN] = 0;
+            t.c_cc[libc::VTIME] = 5;
+            if libc::tcsetattr(f.as_raw_fd(), libc::TCSANOW, &t) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        Ok(Self { f, buf: Vec::new() })
+    }
+
+    /// Reads what is there; false if nothing came.
+    fn fill(&mut self) -> std::io::Result<bool> {
+        let mut b = [0u8; 65536];
+        let began = Instant::now();
+        let n = self.f.read(&mut b)?;
+        self.buf.extend_from_slice(&b[..n]);
+        // A port without a cable answers at once, over and over.
+        if n == 0 && began.elapsed() < Duration::from_millis(50) {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        Ok(n > 0)
+    }
+
+    fn line(&mut self) -> std::io::Result<String> {
+        loop {
+            if let Some(i) = self.buf.iter().position(|b| *b == b'\n') {
+                let l: Vec<u8> = self.buf.drain(..=i).collect();
+                return Ok(String::from_utf8_lossy(&l).trim().to_string());
+            }
+            if self.buf.len() > 4096 {
+                self.buf.clear();
+            }
+            self.fill()?;
+        }
+    }
+
+    fn bytes(&mut self, len: usize, mut each: impl FnMut(&[u8]) -> std::io::Result<()>) -> std::io::Result<()> {
+        let mut left = len;
+        let mut last = Instant::now();
+        while left > 0 {
+            if self.buf.is_empty() {
+                if self.fill()? {
+                    last = Instant::now();
+                } else if last.elapsed() > STALLED {
+                    return Err(std::io::Error::other("the data stopped coming"));
+                }
+                continue;
+            }
+            let n = left.min(self.buf.len());
+            let part: Vec<u8> = self.buf.drain(..n).collect();
+            each(&part)?;
+            left -= n;
+        }
+        Ok(())
+    }
+
+    fn say(&mut self, line: &str) -> std::io::Result<()> {
+        self.f.write_all(format!("{line}\n").as_bytes())
+    }
+}
+
+/// Answers requests on `path` until the port fails.
+pub fn serve(path: &str) -> Result<(), String> {
+    let mut p = Port::open(path).map_err(|e| format!("{path}: {e}"))?;
+    loop {
+        let line = p.line().map_err(|e| format!("{path}: {e}"))?;
+        if line.is_empty() {
+            continue;
+        }
+        *LAST_USE.lock().unwrap() = Some(Instant::now());
+        let answer = match request(&mut p, &line) {
+            Ok(a) => a,
+            Err(e) => format!("error {}", e.replace('\n', " ")),
+        };
+        p.say(&answer).map_err(|e| format!("{path}: {e}"))?;
+        *LAST_USE.lock().unwrap() = Some(Instant::now());
+    }
+}
+
+fn request(p: &mut Port, line: &str) -> Result<String, String> {
+    let text = |e: std::io::Error| e.to_string();
+    let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let number = |s: Option<&str>| s.and_then(|s| s.parse::<usize>().ok()).ok_or(format!("not understood: {line}"));
+    let wish = |w: Wish| {
+        *WISH.lock().unwrap() = Some(w);
+        Ok("ok".to_string())
+    };
+    match word {
+        "hello" => Ok(line.to_string()),
+        "run" => {
+            let mut a = rest.split(' ');
+            let (seconds, len) = (number(a.next())?, number(a.next())?);
+            let mut script = Vec::new();
+            p.bytes(len, |b| {
+                script.extend_from_slice(b);
+                Ok(())
+            })
+            .map_err(text)?;
+            run(p, seconds, &String::from_utf8_lossy(&script)).map_err(text)
+        }
+        "put" => {
+            let mut a = rest.splitn(3, ' ');
+            let mode = a.next().and_then(|m| u32::from_str_radix(m, 8).ok()).ok_or("bad mode")?;
+            let len = number(a.next())?;
+            let path = a.next().ok_or("no path")?;
+            // Read everything even if the file can't be written, so the next request is found.
+            let part = format!("{path}.part");
+            let mut out = File::create(&part);
+            let mut failed = None;
+            p.bytes(len, |b| {
+                if let (Ok(f), None) = (&mut out, &failed) {
+                    failed = f.write_all(b).err();
+                }
+                Ok(())
+            })
+            .map_err(text)?;
+            let f = out.map_err(text)?;
+            if let Some(e) = failed {
+                let _ = fs::remove_file(&part);
+                return Err(e.to_string());
+            }
+            // FAT has no modes: only the file itself has to arrive.
+            let _ = f.set_permissions(fs::Permissions::from_mode(mode));
+            f.sync_all().map_err(text)?;
+            fs::rename(&part, path).map_err(text)?;
+            Ok("ok".into())
+        }
+        "kexec" => {
+            load_kernel(0)?;
+            wish(Wish::Kexec)
+        }
+        "guard" => {
+            load_kernel(KEXEC_FILE_ON_CRASH)?;
+            // Its copy lies in the reserved memory now.
+            for f in ["Image", "initrd", "cmdline"] {
+                let _ = fs::remove_file(format!("/tmp/{f}"));
+            }
+            Ok("ok".into())
+        }
+        "reboot" => wish(Wish::Reboot((!rest.is_empty()).then(|| rest.to_string()))),
+        "off" => wish(Wish::Off),
+        "stall" => wish(Wish::Stall),
+        _ => Err(format!("not understood: {line}")),
+    }
+}
+
+fn run(p: &mut Port, seconds: usize, script: &str) -> std::io::Result<String> {
+    let mut child = Command::new("timeout")
+        .args(["-s", "KILL", &seconds.to_string(), "sh", "-c", &format!("exec 2>&1\n{script}")])
+        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut out = child.stdout.take().unwrap();
+    let mut b = [0u8; 32768];
+    loop {
+        let n = out.read(&mut b)?;
+        if n == 0 {
+            break;
+        }
+        p.say(&format!("out {n}"))?;
+        p.f.write_all(&b[..n])?;
+    }
+    let s = child.wait()?;
+    Ok(format!("exit {}", s.code().unwrap_or(137)))
+}
+
+/// Hands the new kernel to the running one. It keeps this kernel's device tree.
+fn load_kernel(flags: libc::c_ulong) -> Result<(), String> {
+    let open = |p: &str| File::open(p).map_err(|e| format!("{p}: {e}"));
+    let (image, initrd) = (open("/tmp/Image")?, open("/tmp/initrd")?);
+    let line = fs::read_to_string("/tmp/cmdline").or_else(|_| fs::read_to_string("/proc/cmdline")).map_err(|e| e.to_string())?;
+    let line = std::ffi::CString::new(line.trim()).map_err(|e| e.to_string())?;
+    let r = unsafe {
+        libc::syscall(
+            libc::SYS_kexec_file_load,
+            image.as_raw_fd() as libc::c_long,
+            initrd.as_raw_fd() as libc::c_long,
+            line.as_bytes_with_nul().len(),
+            line.as_ptr(),
+            flags,
+        )
+    };
+    if r == 0 { Ok(()) } else { Err(format!("kexec: {}", std::io::Error::last_os_error())) }
+}

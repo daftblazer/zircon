@@ -2,15 +2,17 @@
 
 mod canvas;
 mod facts;
+mod link;
 mod screen;
+mod watchdog;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::time::{Duration, Instant};
 
-/// Switches itself off after this long, so a device that shows nothing doesn't run its battery down.
+/// Switches itself off this long after its start or the PC's last request, so a device that shows nothing doesn't run its battery down.
 const RUN_LIMIT: Duration = Duration::from_secs(600);
 /// Off at this temperature, whatever the kernel's own limits do.
 const TOO_HOT_C: f64 = 95.0;
@@ -22,8 +24,14 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--picture") {
         return preview();
     }
+    // The link on any serial port, to test it on the PC.
+    if std::env::args().nth(1).as_deref() == Some("--link") {
+        let e = link::serve(&std::env::args().nth(2).unwrap_or_default());
+        eprintln!("{e:?}");
+        return;
+    }
     if std::process::id() != 1 {
-        eprintln!("shard-init runs as PID 1 (or with --picture FILE.ppm)");
+        eprintln!("shard-init runs as PID 1 (or with --picture FILE.ppm, --link PORT)");
         std::process::exit(2);
     }
     let start = Instant::now();
@@ -32,7 +40,16 @@ fn main() {
     mount("sysfs", "/sys", "sysfs", 0);
     mount("debugfs", "/sys/kernel/debug", "debugfs", 0);
     say(&format!("shard-init {} at {:.2} s after the kernel's start", env!("CARGO_PKG_VERSION"), facts::uptime()));
+    mount("tmpfs", "/tmp", "tmpfs", 0);
+    mount("pstore", "/sys/fs/pstore", "pstore", 0);
+    if fs::read_to_string("/proc/cmdline").unwrap_or_default().split_whitespace().any(|w| w == "shard.savelog") {
+        save_crash_log();
+    }
+    link::start();
+    watchdog::watch_main_loop();
 
+    let mut stall = false;
+    let mut menu_after_crash = false;
     let mut screen: Option<screen::Screen> = None;
     let mut last_error = String::new();
     let mut picture_at: Option<(f64, f64)> = None;
@@ -43,6 +60,15 @@ fn main() {
 
     loop {
         let now = start.elapsed();
+        if !stall {
+            watchdog::beat();
+        }
+        // While a PC works with it, a crash leads back to the loader's menu, where the PC can start the next build.
+        if !menu_after_crash && link::last_use().is_some() {
+            menu_after_crash = true;
+            set_menu_flag(true);
+        }
+        let idle = link::last_use().map_or(now, |t| t.elapsed());
         if screen.is_none() {
             match screen::Screen::open() {
                 Ok(s) => screen = Some(s),
@@ -54,7 +80,7 @@ fn main() {
             }
         }
         if let Some(s) = screen.as_mut().filter(|_| now >= next_draw) {
-            let left = RUN_LIMIT.saturating_sub(now).as_secs();
+            let left = RUN_LIMIT.saturating_sub(idle).as_secs();
             match s.show(|c| canvas::test_picture(c, &facts::lines(picture_at, left))) {
                 Ok(()) if picture_at.is_none() => {
                     let at = (facts::uptime(), facts::since_power_on());
@@ -81,8 +107,22 @@ fn main() {
         if keys.power_pressed() {
             power_off("power button", log_ready, picture_at);
         }
-        if now >= RUN_LIMIT {
+        if idle >= RUN_LIMIT {
             power_off("time limit", log_ready, picture_at);
+        }
+        match link::wish() {
+            Some(link::Wish::Off) => power_off("asked by the PC", log_ready, picture_at),
+            Some(link::Wish::Reboot(reason)) => restart(reason.as_deref(), log_ready, picture_at),
+            Some(link::Wish::Kexec) => {
+                finish("starting a new kernel", log_ready, picture_at);
+                unsafe { libc::reboot(libc::LINUX_REBOOT_CMD_KEXEC) };
+                say("the new kernel didn't start");
+            }
+            Some(link::Wish::Stall) => {
+                say("standing still, as asked");
+                stall = true;
+            }
+            None => {}
         }
         if let Some((zone, t)) = facts::hottest().filter(|h| h.1 >= TOO_HOT_C) {
             power_off(&format!("{zone} at {t:.0} C"), log_ready, picture_at);
@@ -149,17 +189,83 @@ fn write_log(picture_at: Option<(f64, f64)>) {
     put("details.txt", facts::details().as_bytes());
 }
 
-fn power_off(why: &str, log_ready: bool, picture_at: Option<(f64, f64)>) -> ! {
-    say(&format!("switching off: {why}"));
+/// The last log, and everything written out.
+fn finish(why: &str, log_ready: bool, picture_at: Option<(f64, f64)>) {
+    say(why);
     if log_ready {
         write_log(picture_at);
         let dir = std::ffi::CString::new(LOG_DIR).unwrap();
         unsafe { libc::umount(dir.as_ptr()) };
     }
+    set_menu_flag(false);
+    // The answer to the PC is still on its way.
+    std::thread::sleep(Duration::from_millis(200));
+    unsafe { libc::sync() };
+}
+
+/// In the small kernel that takes over after a crash: what the crashed one left goes to the card, then back to the loader's menu.
+fn save_crash_log() -> ! {
+    let start = Instant::now();
+    let mut ready = false;
+    while !ready && start.elapsed() < Duration::from_secs(10) {
+        ready = mount_log();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if ready {
+        for e in fs::read_dir("/sys/fs/pstore").into_iter().flatten().flatten() {
+            let name = format!("crash-{}.txt", e.file_name().to_string_lossy());
+            if let (Ok(data), Ok(mut f)) = (fs::read(e.path()), File::create(format!("{LOG_DIR}/{name}"))) {
+                let _ = f.write_all(&data).and_then(|()| f.sync_all());
+            }
+        }
+        let _ = fs::write(format!("{LOG_DIR}/crash-kernel.txt"), facts::kernel_log());
+        let dir = std::ffi::CString::new(LOG_DIR).unwrap();
+        unsafe { libc::umount(dir.as_ptr()) };
+    }
+    set_menu_flag(true);
     unsafe {
         libc::sync();
-        libc::reboot(libc::RB_POWER_OFF);
+        libc::reboot(libc::RB_AUTOBOOT);
     }
+    wait_forever()
+}
+
+/// The restart reason "bootloader" in the power chip's memory (pmk8550.dtsi: reboot-reason, byte 0x48, bits 1 to 7).
+/// The kernel writes it only on an orderly restart; set early, it counts after a crash too. The loader clears it.
+fn set_menu_flag(on: bool) {
+    const AT: u64 = 0x48;
+    let run = || -> std::io::Result<()> {
+        let f = OpenOptions::new().read(true).write(true).open("/sys/bus/nvmem/devices/spmi_sdam0/nvmem")?;
+        let mut b = [0u8];
+        f.read_exact_at(&mut b, AT)?;
+        let new = b[0] & 1 | if on { 2 << 1 } else { 0 };
+        if new != b[0] { f.write_all_at(&[new], AT) } else { Ok(()) }
+    };
+    if let Err(e) = run() {
+        say(&format!("restart reason: {e}"));
+    }
+}
+
+/// Restarts; the reason is for the loader ("bootloader": its menu and fastboot).
+fn restart(reason: Option<&str>, log_ready: bool, picture_at: Option<(f64, f64)>) -> ! {
+    finish(&format!("restarting, reason {reason:?}"), log_ready, picture_at);
+    unsafe {
+        if let Some(r) = reason.and_then(|r| std::ffi::CString::new(r).ok()) {
+            let (one, two) = (libc::LINUX_REBOOT_MAGIC1, libc::LINUX_REBOOT_MAGIC2);
+            libc::syscall(libc::SYS_reboot, one, two, libc::LINUX_REBOOT_CMD_RESTART2, r.as_ptr());
+        }
+        libc::reboot(libc::RB_AUTOBOOT);
+    }
+    wait_forever()
+}
+
+fn power_off(why: &str, log_ready: bool, picture_at: Option<(f64, f64)>) -> ! {
+    finish(&format!("switching off: {why}"), log_ready, picture_at);
+    unsafe { libc::reboot(libc::RB_POWER_OFF) };
+    wait_forever()
+}
+
+fn wait_forever() -> ! {
     loop {
         std::thread::sleep(Duration::from_secs(1));
     }

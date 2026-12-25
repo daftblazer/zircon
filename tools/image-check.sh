@@ -43,9 +43,13 @@ check "startup program is there, for arm64" sh -c "readelf -h $tmp/root/usr/bin/
 missing=$(readelf -d "$tmp/root/usr/bin/shard-init" 2>/dev/null | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | while read -r l; do find "$tmp/root" -name "$l" | grep -q . || echo "$l"; done)
 check "its libraries are there ${missing}" test -z "$missing"
 check "mount points are there" test -d "$tmp/root/dev" -a -d "$tmp/root/proc" -a -d "$tmp/root/sys" -a -d "$tmp/root/log"
+check "a shell, and timeout for the USB link" sh -c "[ -L $tmp/root/bin/sh ] && [ -L $tmp/root/usr/bin/timeout ]"
+check "device tree: USB port is a device" sh -c "awk '/usb@a600000 \{/{f=1} f&&/dr_mode/{print;exit}' $tmp/dts | grep -q peripheral"
+check "device tree: crash log area" grep -q 'compatible = "ramoops"' "$tmp/dts"
+check "audio DSP firmware" sh -c "[ -s $tmp/root/lib/firmware/qcom/sm8550/retroidpocket/rp6/adsp.mbn ] && [ -s $tmp/root/lib/firmware/qcom/sm8550/retroidpocket/rp6/adsp_dtb.mbn ]"
 check "no build machine paths in the startup program" sh -c "! grep -aqE '/home/|/mnt/' $tmp/root/usr/bin/shard-init"
 for o in SCSI SCSI_UFSHCD SCSI_UFS_QCOM PHY_QCOM_QMP_UFS BLK_DEV_NVME USB_STORAGE EFIVAR_FS EFI_VARS_PSTORE QCOM_QSEECOM QCOM_QSEECOM_UEFISECAPP MODULES; do check "kernel without $o" off $o; done
-for o in EFI_STUB DEVTMPFS MMC_SDHCI_MSM VFAT_FS DRM_MSM_DPU DRM_MSM_DSI_7NM_PHY DRM_PANEL_VISIONOX_VTDR6130_COG BACKLIGHT_PWM SM_DISPCC_8550 INPUT_PM8941_PWRKEY QCOM_TSENS; do check "kernel with $o" on $o; done
+for o in EFI_STUB DEVTMPFS MMC_SDHCI_MSM VFAT_FS DRM_MSM_DPU DRM_MSM_DSI_7NM_PHY DRM_PANEL_VISIONOX_VTDR6130_COG BACKLIGHT_PWM SM_DISPCC_8550 USB_CONFIGFS_ACM QCOM_Q6V5_PAS BATTERY_QCOM_BATTMGR PSTORE_RAM NVMEM_REBOOT_MODE KEXEC_FILE INPUT_PM8941_PWRKEY QCOM_TSENS; do check "kernel with $o" on $o; done
 check "no UFS code in the kernel" sh -c "! grep -aq ufshcd $tmp/Image"
 lost=$(grep '^CONFIG_' "$here/external/board/rp6/linux.defconfig" | while IFS= read -r l; do grep -qxF "$l" "$config" || echo "$l"; done)
 check "every saved kernel option is in the build ${lost}" test -z "$lost"

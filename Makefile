@@ -2,6 +2,8 @@
 # Output goes to $(SHARD_OUT), downloads to $(SHARD_DL); both absolute.
 SHARD_OUT ?= $(CURDIR)/build
 SHARD_DL  ?= $(CURDIR)/dl
+# Where the device's own firmware lies (adsp.mbn, adsp_dtb.mbn, *.jsn from Retroid's system). Not ours to put into git.
+export SHARD_FW ?= $(CURDIR)/firmware
 # The kernel stores who built it: keep the builder's names out of images.
 export KBUILD_BUILD_USER = shard
 export KBUILD_BUILD_HOST = shard
