@@ -1,1 +1,3 @@
+source "$BR2_EXTERNAL_SHARD_PATH/package/gamescope/Config.in"
+source "$BR2_EXTERNAL_SHARD_PATH/package/luajit-static/Config.in"
 source "$BR2_EXTERNAL_SHARD_PATH/package/shard-init/Config.in"

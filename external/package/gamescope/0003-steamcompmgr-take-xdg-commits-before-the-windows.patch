@@ -1,0 +1,37 @@
+Subject: [PATCH] steamcompmgr: take xdg commits before the window list
+
+A window's first commit was lost when it came between the two ("waylandres but no win").
+---
+--- a/src/steamcompmgr.cpp	2026-12-25 10:34:19.950765341 -0600
++++ b/src/steamcompmgr.cpp	2026-12-25 10:34:19.951648580 -0600
+@@ -9757,9 +9757,8 @@
+ 	}
+ }
+ 
+-void check_new_xdg_res()
++void check_new_xdg_res( std::vector<ResListEntry_t> tmp_queue )
+ {
+-	std::vector<ResListEntry_t> tmp_queue = wlserver_xdg_commit_queue();
+ 	for ( auto &entry : tmp_queue )
+ 	{
+ 		steamcompmgr_win_t *w = nullptr;
+@@ -10483,6 +10482,10 @@
+ 
+ void steamcompmgr_check_xdg(bool vblank, uint64_t vblank_idx)
+ {
++	// Before the windows: a window is announced ahead of its first commit. Taken after them, that commit could belong to a
++	// window not in the list yet. It was dropped then, and the client waited for its frame callback for good.
++	std::vector<ResListEntry_t> xdg_commits = wlserver_xdg_commit_queue();
++
+ 	if (wlserver_xdg_dirty())
+ 	{
+ 		for ( auto &iter : g_VirtualConnectorFocuses )
+@@ -10516,7 +10519,7 @@
+ 	}
+ 
+ 	check_new_non_toplevel_res();
+-	check_new_xdg_res();
++	check_new_xdg_res( std::move( xdg_commits ) );
+ 
+ 	handle_done_commits_xdg( vblank, vblank_idx );
+ 

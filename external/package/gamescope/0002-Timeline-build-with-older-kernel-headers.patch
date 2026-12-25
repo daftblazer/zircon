@@ -1,0 +1,16 @@
+Subject: [PATCH] Timeline: build with older kernel headers
+
+---
+--- a/src/Timeline.cpp	2026-12-25 10:27:13.543814404 -0600
++++ b/src/Timeline.cpp	2026-12-25 10:27:13.575170748 -0600
+@@ -1,6 +1,10 @@
+ #include <xf86drm.h>
+ #include <sys/eventfd.h>
+ #include <linux/dma-buf.h>
++#ifndef DMA_BUF_IOCTL_EXPORT_SYNC_FILE // Linux headers before 6.0
++struct dma_buf_export_sync_file { __u32 flags; __s32 fd; };
++#define DMA_BUF_IOCTL_EXPORT_SYNC_FILE _IOWR( DMA_BUF_BASE, 2, struct dma_buf_export_sync_file )
++#endif
+ 
+ #include "Timeline.h"
+ #include "wlserver.hpp"

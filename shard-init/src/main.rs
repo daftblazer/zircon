@@ -42,6 +42,8 @@ fn main() {
     mount("sysfs", "/sys", "sysfs", 0);
     mount("debugfs", "/sys/kernel/debug", "debugfs", 0);
     say(&format!("shard-init {} at {:.2} s after the kernel's start", env!("CARGO_PKG_VERSION"), facts::uptime()));
+    let _ = std::fs::create_dir_all("/dev/shm");
+    mount("tmpfs", "/dev/shm", "tmpfs", 0);
     mount("tmpfs", "/tmp", "tmpfs", 0);
     mount("tmpfs", "/run", "tmpfs", 0);
     mount("pstore", "/sys/fs/pstore", "pstore", 0);

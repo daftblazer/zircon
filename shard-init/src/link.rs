@@ -15,7 +15,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
-use std::process::{Command, Stdio};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -264,25 +265,48 @@ fn request(p: &mut Port, line: &str) -> Result<String, String> {
     }
 }
 
+/// Runs a script for the PC, for so many seconds at most. Whatever it started is ended with it, and a program that got away and
+/// still holds the output isn't waited for: a hung one would otherwise cut the PC off for good.
 fn run(p: &mut Port, seconds: usize, script: &str) -> std::io::Result<String> {
-    let mut child = Command::new("timeout")
-        .args(["-s", "KILL", &seconds.to_string(), "sh", "-c", &format!("exec 2>&1\n{script}")])
+    let mut child = Command::new("sh")
+        .args(["-c", &format!("exec 2>&1\n{script}")])
         .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
+        .process_group(0)
         .spawn()?;
-    let mut out = child.stdout.take().unwrap();
-    let mut b = [0u8; 32768];
-    loop {
-        let n = out.read(&mut b)?;
-        if n == 0 {
-            break;
-        }
-        p.say(&format!("out {n}"))?;
-        p.f.write_all(&b[..n])?;
-    }
+    let group = child.id() as i32;
+    let result = pass_on(&mut child, Duration::from_secs(seconds as u64), |b| {
+        p.say(&format!("out {}", b.len()))?;
+        p.f.write_all(b)
+    });
+    unsafe { libc::kill(-group, libc::SIGKILL) };
     let s = child.wait()?;
+    result?;
     Ok(format!("exit {}", s.code().unwrap_or(137)))
+}
+
+/// Hands on what the program writes, until it closes its output, has ended (and half a second passed), or the time is up.
+fn pass_on(child: &mut Child, limit: Duration, mut to: impl FnMut(&[u8]) -> std::io::Result<()>) -> std::io::Result<()> {
+    let mut out = child.stdout.take().unwrap();
+    let mut end = Instant::now() + limit;
+    let mut ended = false;
+    let mut b = [0u8; 32768];
+    while Instant::now() < end {
+        let mut f = libc::pollfd { fd: out.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        if unsafe { libc::poll(&mut f, 1, 100) } > 0 {
+            let n = out.read(&mut b)?;
+            if n == 0 {
+                break;
+            }
+            to(&b[..n])?;
+        }
+        if !ended && child.try_wait()?.is_some() {
+            ended = true;
+            end = end.min(Instant::now() + Duration::from_millis(500));
+        }
+    }
+    Ok(())
 }
 
 /// Hands the new kernel to the running one. It keeps this kernel's device tree.
@@ -302,4 +326,36 @@ fn load_kernel(flags: libc::c_ulong) -> Result<(), String> {
         )
     };
     if r == 0 { Ok(()) } else { Err(format!("kexec: {}", std::io::Error::last_os_error())) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn output(script: &str, limit: u64) -> (String, Duration) {
+        let start = Instant::now();
+        let mut child = Command::new("sh").args(["-c", script]).stdout(Stdio::piped()).process_group(0).spawn().unwrap();
+        let mut all = Vec::new();
+        pass_on(&mut child, Duration::from_secs(limit), |b| {
+            all.extend_from_slice(b);
+            Ok(())
+        })
+        .unwrap();
+        unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
+        child.wait().unwrap();
+        (String::from_utf8(all).unwrap(), start.elapsed())
+    }
+
+    #[test]
+    fn everything_arrives() {
+        assert_eq!(output("echo a; sleep 0.3; echo b", 5).0, "a\nb\n");
+    }
+
+    #[test]
+    fn nobody_waits_for_a_hung_or_escaped_program() {
+        let (text, took) = output("echo a; sleep 20 | cat", 1);
+        assert!(text == "a\n" && took < Duration::from_secs(3), "{took:?}");
+        let (text, took) = output("setsid sleep 4 & echo a", 20);
+        assert!(text == "a\n" && took < Duration::from_secs(3), "{took:?}");
+    }
 }
