@@ -1,6 +1,7 @@
 //! Shard's PID 1. For now: shows a test picture, writes a log to the card and switches off on the power button.
 
 mod canvas;
+mod clocks;
 mod facts;
 mod keys;
 mod light;
@@ -133,6 +134,7 @@ fn main() {
             }
             Some(link::Wish::Screen(ours)) => {
                 screen_is_ours = ours;
+                clocks::keep_awake(!ours);
                 if !ours {
                     screen = None;
                 }
