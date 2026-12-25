@@ -5,7 +5,8 @@
   rp6 run [-t SECONDS] COMMAND  runs it in the device's shell; exits with its code
   rp6 put FILE PATH             copies a file there (its mode too)
   rp6 get PATH FILE             copies a file here
-  rp6 kexec IMAGE INITRD [CMDLINE]  starts another kernel without the loader (same device tree)
+  rp6 kexec IMAGE INITRD [CMDLINE]  starts another kernel without the loader (same device tree);
+                                     the graphics chip doesn't start after it
   rp6 guard IMAGE INITRD CMDLINE     has it start if the running one crashes
   rp6 reboot [bootloader] | off | stall
   rp6 screen off | on            Shard's picture leaves the screen to another program | comes back
