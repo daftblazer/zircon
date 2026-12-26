@@ -1016,6 +1016,7 @@ impl App {
         let caps = self.caps();
         self.dock.open_for(slot, settings, caps, self.now);
         console::log("dock open");
+        dock::opened(true, self.caps());
         Task::batch([
             self.refresh_input(),
             Self::input_request(json!({"cmd": "dock", "open": true})),
@@ -1039,6 +1040,7 @@ impl App {
                     self.dock.close();
                     self.dock.closed_at = Some(self.now);
                     console::log("dock close");
+                    dock::opened(false, self.caps());
                     tasks.push(Self::input_request(json!({"cmd": "dock", "open": false})));
                 }
                 Effect::Save(s) => {

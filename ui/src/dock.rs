@@ -167,6 +167,28 @@ const BLUR_RADIUS_PX: u32 = 30;
 /// changes.
 const BLUR_FADE_MS: u32 = 120;
 
+/// Whether the dock is open, for the blur.
+static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Only the open dock blurs the game: blurring makes gamescope draw every picture again on the graphics chip (a third of a
+/// handheld's), and the performance overlay stays up for hours.
+fn blur_mode(open: bool) -> u32 {
+    if open { BLUR_MODE_COND } else { 0 }
+}
+
+/// The dock opened or closed.
+pub fn opened(open: bool, caps: Caps) {
+    OPEN.store(open, std::sync::atomic::Ordering::Relaxed);
+    if caps.gamescope {
+        // The value is read when it is written, so that the last of two quick changes stays.
+        std::thread::spawn(|| write_atoms(&[(b"GAMESCOPE_BLUR_MODE", blur_now())]));
+    }
+}
+
+fn blur_now() -> u32 {
+    blur_mode(OPEN.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// The atoms and their values for `s` on a display refreshing `refresh` times a second: the
 /// game's limit, filter and sharpness, and (always the same) the blur under the panes.
 pub fn atoms(s: &Settings, refresh: u32) -> [(&'static [u8], u32); 7] {
@@ -175,7 +197,7 @@ pub fn atoms(s: &Settings, refresh: u32) -> [(&'static [u8], u32); 7] {
         (b"GAMESCOPE_SCALING_FILTER", s.filter as u32),
         (b"GAMESCOPE_FSR_SHARPNESS", u32::from(s.sharpness)),
         (b"GAMESCOPE_SHARPNESS", u32::from(s.sharpness)),
-        (b"GAMESCOPE_BLUR_MODE", BLUR_MODE_COND),
+        (b"GAMESCOPE_BLUR_MODE", blur_now()),
         (b"GAMESCOPE_BLUR_RADIUS", BLUR_RADIUS_PX),
         (b"GAMESCOPE_BLUR_FADE_DURATION", BLUR_FADE_MS),
     ]
@@ -184,6 +206,10 @@ pub fn atoms(s: &Settings, refresh: u32) -> [(&'static [u8], u32); 7] {
 /// Sets gamescope's properties on the root window of the X display the UI runs on. `false`
 /// when there is no such display.
 pub fn set_atoms(s: &Settings, refresh: u32) -> bool {
+    write_atoms(&atoms(s, refresh))
+}
+
+fn write_atoms(atoms: &[(&'static [u8], u32)]) -> bool {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
     use x11rb::rust_connection::RustConnection;
@@ -193,7 +219,7 @@ pub fn set_atoms(s: &Settings, refresh: u32) -> bool {
         return false;
     };
     let root = conn.setup().roots[screen].root;
-    for (name, value) in atoms(s, refresh) {
+    for &(name, value) in atoms {
         let Some(atom) = conn
             .intern_atom(false, name)
             .ok()
@@ -254,6 +280,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_the_open_dock_blurs() {
+        assert_eq!((blur_mode(false), blur_mode(true)), (0, BLUR_MODE_COND));
+    }
+
+    #[test]
     fn limits_follow_the_display() {
         assert_eq!(FpsLimit::Off.fps(144), 0);
         assert_eq!(FpsLimit::Fps40.fps(144), 40);
@@ -304,6 +335,6 @@ mod tests {
             .iter()
             .find(|a| a.0 == b"GAMESCOPE_BLUR_MODE")
             .map(|a| a.1);
-        assert_eq!(mode, Some(1));
+        assert_eq!(mode, Some(0), "no blur while the dock is closed");
     }
 }

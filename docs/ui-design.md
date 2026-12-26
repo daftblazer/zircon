@@ -99,8 +99,10 @@ All sizes are in units of a 1080-high screen (`u = height / 1080`).
 - Over a game: the panel is its own window and cannot see the game's picture, so the blur is
   gamescope's: with `GAMESCOPE_BLUR_MODE` 1 it blurs the game only where an overlay window has
   drawn something, which is exactly under our panes. The UI sets it (radius 30 px, 120 ms fade)
-  and uses the normal over-art tint there. In a session without gamescope (cage) there is no
-  blur: tint at about 78 % and the edge.
+  only while the in-game panel is open: blurring makes gamescope draw every picture again (it cost
+  a handheld a third of its graphics time), and the performance overlay stays up for hours. That
+  one has no blur, and neither has a session without gamescope (cage): tint at about 78 % and the
+  edge.
   Not yet seen on a screen: gamescope's headless screenshots leave overlay windows out, so the
   blur, the side panel and the performance bar over a real game can only be looked at on a
   display (the walker pictures them over a stand-in game).
