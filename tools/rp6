@@ -147,7 +147,8 @@ def main(a):
         sys.exit(__doc__)
 
 
-try:
-    main(sys.argv[1:])
-except Gone as e:
-    sys.exit(f"rp6: {e}")
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Gone as e:
+        sys.exit(f"rp6: {e}")
