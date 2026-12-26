@@ -25,6 +25,8 @@ pub struct Perf<'a> {
 const EDGE: f32 = 56.0;
 /// The width of the full bar's GPU part.
 const GPU_W: f32 = 100.0;
+/// The names' column of its memory table.
+const MEM_NAME_W: f32 = 64.0;
 
 /// A rectangle in units with its corner radius.
 type Shape = [f32; 5];
@@ -563,7 +565,9 @@ fn full_bar<'a>(cx: &Cx, p: &Perf) -> El<'a> {
             ));
         }
         let n = r.threads.len().max(1);
-        let (gx, gw, gap, ch) = (x + 150.0, 370.0, 7.0, 44.0);
+        // Few threads need less, which a handheld's larger drawing has to use.
+        let gw = if n > 8 { 370.0 } else { 260.0 };
+        let (gx, gap, ch) = (x + 150.0, 7.0, 44.0);
         let bw = (gw - gap * (n as f32 - 1.0)) / n as f32;
         for (i, v) in r.threads.iter().enumerate() {
             let shown = motion::track(
@@ -597,16 +601,19 @@ fn full_bar<'a>(cx: &Cx, p: &Perf) -> El<'a> {
                 ),
             ));
         }
-        l.push(tx(
-            u,
-            gx,
-            e + 94.0,
-            20.0,
-            format!("{} threads", r.threads.len()),
-            alpha_of(t.text, 0.6),
-            Weight::Normal,
-        ));
         let pin = pinned_text(r);
+        let count = format!("{} threads", r.threads.len());
+        if tw(&count, 20.0) + tw(&pin, 20.0) + 16.0 < gw {
+            l.push(tx(
+                u,
+                gx,
+                e + 94.0,
+                20.0,
+                count,
+                alpha_of(t.text, 0.6),
+                Weight::Normal,
+            ));
+        }
         if !pin.is_empty() {
             l.push(tx_end(
                 u,
@@ -646,60 +653,48 @@ fn full_bar<'a>(cx: &Cx, p: &Perf) -> El<'a> {
         ));
         x += GPU_W + 44.0;
     }
+    // Memory and video memory as a small table: the game's part, the rest, all in use.
     let mems: Vec<_> = [("MEM", r.mem, r.game_mem), ("VRAM", r.vram, r.game_vram)]
         .into_iter()
         .filter_map(|(n, m, game)| m.map(|m| (n, m, game)))
         .collect();
-    let gap = 40.0;
-    let cw = (end - x + gap) / mems.len().max(1) as f32;
-    for (i, (nm, (used, total), game)) in mems.into_iter().enumerate() {
-        let (x0, mw) = (x + i as f32 * cw, cw - gap);
-        l.push(vline(cx, x0 - gap / 2.0, e + 24.0, 64.0));
-        l.push(name(cx, x0, e + 42.0, 22.0, nm));
-        let of = format!("of {} GB", (total as f64 / 1e9).round() as u64);
+    if !mems.is_empty() {
+        l.push(vline(cx, x - 22.0, e + 24.0, 64.0));
+        let col = (end - x - MEM_NAME_W) / 3.0;
+        let at_col = |i: usize| x + MEM_NAME_W + col * (i as f32 + 1.0);
         let dim = alpha_of(t.text, 0.65);
-        l.push(tx_end(u, x0 + mw, e + 42.0, 20.0, &of, dim, Weight::Normal));
-        let vx = x0 + mw - tw(&of, 20.0) - 8.0;
-        l.push(tx_end(u, vx, e + 42.0, 26.0, &gb(used), text, Weight::Semi));
-        let game = game.map(|g| g.min(used));
-        if let Some(g) = game {
-            let mine = format!("Game {}", gb(g));
-            l.push(tx(u, x0, e + 78.0, 20.0, mine, text, Weight::Semi));
-            // Of the rounded numbers, so that the two add up to what stands above them.
-            let rest = format!("System {:.1}", (tenths(used) - tenths(g)) as f32 / 10.0);
-            l.push(tx_end(
-                u,
-                x0 + mw,
-                e + 78.0,
-                20.0,
-                &rest,
-                dim,
-                Weight::Normal,
-            ));
+        let split = mems.iter().any(|m| m.2.is_some());
+        l.push(tx(u, x, e + 34.0, 18.0, "GB", dim, Weight::Normal));
+        for (i, head) in ["Game", "System", "Total"].into_iter().enumerate() {
+            if split || i == 2 {
+                l.push(tx_end(
+                    u,
+                    at_col(i),
+                    e + 34.0,
+                    18.0,
+                    head,
+                    dim,
+                    Weight::Normal,
+                ));
+            }
         }
-        let part = |what: &str, bytes: u64| {
-            let frac = (bytes as f32 / total.max(1) as f32).min(1.0);
-            let k = motion::key(&("perf-meter", nm, what));
-            motion::track(cx.win, k, frac, cx.now, motion::VALUE_MS, Ease::OutCubic)
-        };
-        let mut bar = |frac: f32, c: Color| {
-            l.push(at(
-                x0 * u,
-                (e + 94.0) * u,
-                rect((mw * frac).max(4.0) * u, 4.0 * u, 2.0 * u, c),
-            ));
-        };
-        bar(1.0, alpha_of(t.text, 0.12));
-        bar(
-            part("used", used),
-            if game.is_some() {
-                alpha_of(t.text, 0.5)
+        for (row, (nm, (used, total), game)) in mems.into_iter().enumerate() {
+            let y = e + 64.0 + 30.0 * row as f32;
+            l.push(name(cx, x, y, 20.0, nm));
+            if let Some(g) = game.map(|g| g.min(used)) {
+                l.push(tx_end(u, at_col(0), y, 24.0, &gb(g), text, Weight::Semi));
+                // Of the rounded numbers, so that the two add up to the total.
+                let rest = format!("{:.1}", (tenths(used) - tenths(g)) as f32 / 10.0);
+                l.push(tx_end(u, at_col(1), y, 24.0, &rest, text, Weight::Normal));
+            }
+            // How much there is at all, where there is room for it.
+            let all = format!("{} / {}", gb(used), (total as f64 / 1e9).round() as u64);
+            let sum = if tw(&all, 24.0) + 20.0 < col {
+                all
             } else {
-                t.accent
-            },
-        );
-        if let Some(g) = game {
-            bar(part("game", g), t.accent);
+                gb(used)
+            };
+            l.push(tx_end(u, at_col(2), y, 24.0, &sum, text, Weight::Semi));
         }
     }
     layers(l)

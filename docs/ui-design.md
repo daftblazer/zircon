@@ -121,10 +121,9 @@ steps through them:
   type with the frame-time line, the picture line (render size, scaling, limit) under it, 1 % low
   and frame time; then CPU load and temperature with one thin vertical column per thread (a
   thread at 95 % or more is a solid accent column and is named under the columns; no
-  per-thread percentages); then GPU with a thin meter; then memory and video memory, each with
-  what is in use and the total, under it "Game" and "System" apart (they add up to what is in
-  use), and a meter with the game's part in the accent and the system's in grey. With no game
-  running only the sum is shown.
+  per-thread percentages); then GPU with a thin meter; then a small table of memory and video
+  memory in GB with the columns Game, System and Total (the first two add up to the third). With
+  no game running only the total is shown.
 
 Stepping between levels is one bar changing shape (see Motion), never a cut.
 

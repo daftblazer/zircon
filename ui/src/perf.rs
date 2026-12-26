@@ -82,6 +82,16 @@ impl Reading {
             output: Some((3840, 2160)),
             render: Some((2560, 1440)),
         }
+        .on_this_machine()
+    }
+
+    /// A handheld's chip has eight threads.
+    #[cfg(feature = "walk")]
+    fn on_this_machine(mut self) -> Reading {
+        if crate::handheld::dir().is_some() {
+            self.threads.truncate(8);
+        }
+        self
     }
 
     /// The pinned threads (1-based numbers).
