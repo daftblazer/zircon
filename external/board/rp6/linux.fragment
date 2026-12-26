@@ -8,10 +8,18 @@ CONFIG_EFI_STUB=y
 CONFIG_BLK_DEV_INITRD=y
 CONFIG_RD_GZIP=y
 CONFIG_DEVTMPFS=y
-# --- The internal storage and the loader's settings are out of reach ---
-# CONFIG_SCSI is not set
-# CONFIG_SCSI_UFSHCD is not set
-# CONFIG_PHY_QCOM_QMP_UFS is not set
+# --- The internal storage: patch 0011 lets only Shard's own partitions be changed. The loader's settings stay out of reach ---
+CONFIG_SCSI=y
+CONFIG_BLK_DEV_SD=y
+CONFIG_SCSI_UFSHCD=y
+CONFIG_SCSI_UFSHCD_PLATFORM=y
+CONFIG_SCSI_UFS_QCOM=y
+CONFIG_PHY_QCOM_QMP_UFS=y
+# CONFIG_CHR_DEV_SG is not set
+# CONFIG_USB_STORAGE is not set
+# CONFIG_USB_UAS is not set
+# CONFIG_BLK_DEV_BSG is not set
+# CONFIG_SCSI_UFS_BSG is not set
 # CONFIG_BLK_DEV_NVME is not set
 # CONFIG_ATA is not set
 # CONFIG_MTD is not set

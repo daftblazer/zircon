@@ -333,19 +333,41 @@ fn game_over(game: &mut Option<std::process::Child>, log_ready: bool) {
 }
 
 fn mount_log() -> bool {
+    if internal() {
+        // No partition of its own there: a folder beside the saves.
+        let dir = format!("{}/log", play::SAVES_DIR);
+        return SAVES_MOUNTED.load(Ordering::Relaxed) && fs::create_dir_all(&dir).is_ok() && mount(&dir, LOG_DIR, "", libc::MS_BIND);
+    }
     mount_part(LOG_LABEL, LOG_DIR, "vfat", libc::MS_NOATIME)
 }
 
-/// Mounts one of the card's partitions: found by its name, and only on an SD card (mmcblk*). True if it is there already.
+/// Whether this Shard was started from the internal storage: its boot entry there says so. Else it lives on the card.
+fn internal() -> bool {
+    static SAID: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SAID.get_or_init(|| fs::read_to_string("/proc/cmdline").unwrap_or_default().split_whitespace().any(|w| w == "shard.disk=internal"))
+}
+
+/// The partitions on the internal storage are called zircon-*, those on a test card shard-*.
+fn part_name(label: &str, internal: bool) -> (&'static str, &str) {
+    match (internal, label) {
+        (false, _) => ("mmcblk", label),
+        (true, play::GAME_LABEL) => ("sd", "zircon-game"),
+        (true, play::SAVES_LABEL) => ("sd", "zircon-saves"),
+        (true, _) => ("sd", ""),
+    }
+}
+
+/// Mounts one of Shard's partitions: found by its name, on the disk Shard was started from. True if it is there already.
 fn mount_part(label: &str, dir_to: &str, kind: &str, flags: libc::c_ulong) -> bool {
     if fs::read_to_string("/proc/mounts").unwrap_or_default().lines().any(|l| l.split(' ').nth(1) == Some(dir_to)) {
         return true;
     }
+    let (disk, part) = part_name(label, internal());
     let Ok(dir) = fs::read_dir("/sys/class/block") else { return false };
     for e in dir.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let uevent = fs::read_to_string(e.path().join("uevent")).unwrap_or_default();
-        if name.starts_with("mmcblk") && uevent.lines().any(|l| l == format!("PARTNAME={label}")) {
+        if name.starts_with(disk) && uevent.lines().any(|l| l == format!("PARTNAME={part}")) {
             let ok = mount(&format!("/dev/{name}"), dir_to, kind, flags);
             if ok {
                 say(&format!("{label} is {name}"));
@@ -495,5 +517,19 @@ fn power_off(why: &str, log_ready: bool, picture_at: Option<(f64, f64)>) -> ! {
 fn wait_forever() -> ! {
     loop {
         std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partitions_are_looked_for_on_the_disk_shard_started_from() {
+        assert_eq!(part_name(play::GAME_LABEL, false), ("mmcblk", "shard-game"));
+        assert_eq!(part_name(play::GAME_LABEL, true), ("sd", "zircon-game"));
+        assert_eq!(part_name(play::SAVES_LABEL, true), ("sd", "zircon-saves"));
+        // An empty name matches no partition.
+        assert_eq!(part_name(LOG_LABEL, true).1, "");
     }
 }

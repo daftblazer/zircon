@@ -1,0 +1,50 @@
+sd: change only the partitions Shard owns
+
+The rest of the internal storage (loader, firmware, calibration) can then not be damaged by any program or mistake.
+
+--- a/drivers/scsi/sd.c
++++ b/drivers/scsi/sd.c
+@@ -1534,10 +1534,43 @@
+ 	return ret;
+ }
+ 
++/*
++ * Shard: the internal storage also holds the loader, the firmware's data and this one device's calibration, which nothing can
++ * replace. Anything that changes data gets through only when all of it lies inside a partition Shard owns.
++ */
++static bool shard_may_change(struct request *rq)
++{
++	static const char * const own[] = { "zircon-boot", "zircon-saves", "zircon-game" };
++	sector_t start = blk_rq_pos(rq), end = start + blk_rq_sectors(rq);
++	struct block_device *part;
++	unsigned long idx;
++	bool ok = false;
++	int i;
++
++	if (!rq->q->disk || end <= start)
++		return false;
++	rcu_read_lock();
++	xa_for_each_start(&rq->q->disk->part_tbl, idx, part, 1) {
++		if (!part->bd_meta_info || start < part->bd_start_sect ||
++		    end > part->bd_start_sect + bdev_nr_sectors(part))
++			continue;
++		for (i = 0; i < ARRAY_SIZE(own); i++)
++			ok |= !strcmp(part->bd_meta_info->volname, own[i]);
++	}
++	rcu_read_unlock();
++	return ok;
++}
++
+ static blk_status_t sd_init_command(struct scsi_cmnd *cmd)
+ {
+ 	struct request *rq = scsi_cmd_to_rq(cmd);
+ 
++	if (req_op(rq) != REQ_OP_READ && req_op(rq) != REQ_OP_FLUSH && !shard_may_change(rq)) {
++		pr_warn_ratelimited("shard: refused to change %s at %llu\n",
++				    rq->q->disk ? rq->q->disk->disk_name : "?", (unsigned long long)blk_rq_pos(rq));
++		return BLK_STS_IOERR;
++	}
++
+ 	switch (req_op(rq)) {
+ 	case REQ_OP_DISCARD:
+ 		switch (scsi_disk(rq->q->disk)->provisioning_mode) {

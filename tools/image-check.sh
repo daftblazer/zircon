@@ -36,7 +36,7 @@ dtc -q -I dtb -O dts -o "$tmp/dts" "$b$(key devicetree)" 2>/dev/null
 status() { fdtget "$b$(key devicetree)" "$1" status 2>/dev/null; }
 node() { fdtget "$b$(key devicetree)" /__symbols__ "$1" 2>/dev/null || grep -oE "$2" "$tmp/dts" | head -1; }
 check "device tree is the RP6's" test "$(fdtget "$b$(key devicetree)" / model)" = "Retroid Pocket 6"
-check "device tree: internal storage off" sh -c "awk '/ufs(hc)?@1d84000 \{/{f=1} f&&/status/{print;exit}' $tmp/dts | grep -q disabled"
+check "device tree: internal storage on" sh -c "awk '/ufs(hc)?@1d84000 \{/{f=1} f&&/status/{print;exit}' $tmp/dts | grep -q okay"
 check "device tree: panel there" grep -q '"vtdr6130,rp6"' "$tmp/dts"
 gzip -dc "$b$(key initrd)" 2>/dev/null | (mkdir -p "$tmp/root" && cd "$tmp/root" && cpio -idm --quiet --no-absolute-filenames 2>/dev/null)
 check "startup program is there, for arm64" sh -c "readelf -h $tmp/root/usr/bin/shard-init | grep -q AArch64 && [ \"\$(readlink $tmp/root/init)\" = usr/bin/shard-init ]"
@@ -54,9 +54,9 @@ check "gamescope" sh -c "[ -x $tmp/root/usr/bin/gamescope ] && [ -x $tmp/root/us
 check "graphics firmware" sh -c "[ -s $tmp/root/lib/firmware/qcom/a740_sqe.fw ] && [ -s $tmp/root/lib/firmware/qcom/gmu_gen70200.bin ] && [ -s $tmp/root/lib/firmware/qcom/sm8550/a740_zap.mbn ]"
 check "Vulkan driver" sh -c "[ -s $tmp/root/usr/lib/libvulkan_freedreno.so ] && ls $tmp/root/usr/share/vulkan/icd.d/*freedreno* "
 check "no build machine paths in the startup program" sh -c "! grep -aqE '/home/|/mnt/' $tmp/root/usr/bin/shard-init"
-for o in SCSI SCSI_UFSHCD SCSI_UFS_QCOM PHY_QCOM_QMP_UFS BLK_DEV_NVME USB_STORAGE EFIVAR_FS EFI_VARS_PSTORE QCOM_QSEECOM QCOM_QSEECOM_UEFISECAPP MODULES; do check "kernel without $o" off $o; done
+for o in CHR_DEV_SG BLK_DEV_BSG SCSI_UFS_BSG BLK_DEV_NVME USB_STORAGE EFIVAR_FS EFI_VARS_PSTORE QCOM_QSEECOM QCOM_QSEECOM_UEFISECAPP MODULES; do check "kernel without $o" off $o; done
 for o in EFI_STUB DEVTMPFS MMC_SDHCI_MSM VFAT_FS DRM_MSM_DPU DRM_MSM_DSI_7NM_PHY DRM_PANEL_VISIONOX_VTDR6130_COG BACKLIGHT_PWM SM_DISPCC_8550 USB_CONFIGFS_ACM QCOM_Q6V5_PAS BATTERY_QCOM_BATTMGR PSTORE_RAM NVMEM_REBOOT_MODE KEXEC_FILE INPUT_PM8941_PWRKEY QCOM_TSENS; do check "kernel with $o" on $o; done
-check "no UFS code in the kernel" sh -c "! grep -aq ufshcd $tmp/Image"
+check "the kernel refuses changes outside Shard's own partitions" sh -c "grep -aq 'shard: refused to change' $tmp/Image"
 lost=$(grep '^CONFIG_' "$here/external/board/rp6/linux.defconfig" | while IFS= read -r l; do grep -qxF "$l" "$config" || echo "$l"; done)
 check "every saved kernel option is in the build ${lost}" test -z "$lost"
 echo "image-check: $pass passed, $fail failed, 0 skipped"

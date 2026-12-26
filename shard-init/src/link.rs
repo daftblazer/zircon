@@ -293,6 +293,11 @@ fn run(p: &mut Port, seconds: usize, script: &str) -> std::io::Result<String> {
         p.say(&format!("out {}", b.len()))?;
         p.f.write_all(b)
     });
+    // The output closes a moment before the shell has ended: killed right then, a good end would look like a failure.
+    let closed = Instant::now();
+    while result.is_ok() && closed.elapsed() < Duration::from_secs(2) && child.try_wait()?.is_none() {
+        std::thread::sleep(Duration::from_millis(2));
+    }
     unsafe { libc::kill(-group, libc::SIGKILL) };
     let s = child.wait()?;
     result?;

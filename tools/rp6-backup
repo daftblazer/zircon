@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Copies the RP6's internal storage to this PC, over USB: tools/rp6-backup FOLDER
+
+Only reads. It refuses to start unless the running kernel is the one that can't write there ("-readonly" in its name).
+Everything but the crash dumps and what lies behind Android's user data (another system's partitions): those are
+listed as left out. Each part is read twice, once here and once on the device, and the sums must agree. Broken off, the
+next call goes on with the parts still missing. The copies hold keys of this one device: keep them private.
+"""
+import sys
+sys.dont_write_bytecode = True
+import hashlib, importlib.machinery, importlib.util, io, os, subprocess, time
+
+here = os.path.dirname(os.path.realpath(__file__))
+loader = importlib.machinery.SourceFileLoader("rp6", os.path.join(here, "rp6"))
+rp6 = importlib.util.module_from_spec(importlib.util.spec_from_loader("rp6", loader))
+loader.exec_module(rp6)
+CHUNK = 128  # MiB
+LEAVE = {"rawdump"}
+
+
+def read(link, script, seconds=120, size=None):
+    # A very short command's end sometimes comes back as a failure: again then. What was read is compared later anyway.
+    for _ in range(5):
+        b = io.BytesIO()
+        try:
+            code = link.run(script, seconds, b)
+        except (SystemExit, ValueError, rp6.Gone):
+            # The stream got out of step: a new connection, and this piece once more.
+            os.close(link.fd)
+            time.sleep(8)
+            link.__init__()
+            code = "out of step"
+        if code == 0 and size in (None, len(b.getvalue())):
+            return b.getvalue()
+        print(f"again (exit {code}, {len(b.getvalue())} bytes): {script[:90]}", flush=True)
+    sys.exit(f"failed on the device: {script}")
+
+
+def run(link, script, seconds=120):
+    return read(link, script, seconds).decode()
+
+
+def main():
+    to = sys.argv[1]
+    link = rp6.Link()
+    if not run(link, "uname -r").strip().endswith("-readonly"):
+        sys.exit("the running kernel isn't the read-only one")
+    # name, size in 512-byte sectors, partition label, first sector
+    rows = [l.split("|") for l in run(link, 'for b in /sys/class/block/sd*; do n=${b##*/}; echo "$n|$(cat $b/size)|$(sed -n s/^PARTNAME=//p $b/uevent)|$(cat $b/start 2>/dev/null)|$(cat $b/ro)"; done').split()]
+    if not rows or any(r[4] != "1" for r in rows if not r[0][-1].isdigit()):
+        sys.exit("no internal storage, or it isn't read-only")
+    disks = sorted(r[0] for r in rows if not r[0][-1].isdigit())
+    first = next(r[0].rstrip("0123456789") for r in rows if r[2] == "userdata")
+    end = next(int(r[3]) + int(r[1]) for r in rows if r[2] == "userdata")
+    os.makedirs(to, mode=0o700, exist_ok=True)
+    jobs = [(d, d, 0, int(next(r[1] for r in rows if r[0] == d))) for d in disks if d != first]
+    size = int(next(r[1] for r in rows if r[0] == first))
+    # The partition table: both copies, with room to spare.
+    jobs += [(f"{first}-table-start", first, 0, 2048), (f"{first}-table-end", first, size - 2048, 2048)]
+    left = []
+    for n, s, label, start, _ in rows:
+        if n.startswith(first) and n != first:
+            if label in LEAVE or int(start) >= end:
+                left.append(f"{n} {label} {int(s) >> 11} MiB")
+            else:
+                jobs.append((f"{n}-{label}", n, 0, int(s)))
+    with open(f"{to}/parts.txt", "w") as f:
+        f.write("\n".join("|".join(r) for r in sorted(rows)) + "\n\nleft out:\n" + "\n".join(left) + "\n")
+    print(f"{len(jobs)} parts, {sum(j[3] for j in jobs) >> 11} MiB; left out: {', '.join(left)}", flush=True)
+    for name, dev, skip, sectors in jobs:
+        file = f"{to}/{name}.img.zst"
+        if os.path.exists(file):
+            continue
+        h, n = hashlib.sha256(), 0
+        z = subprocess.Popen(["zstd", "-q", "-3", "-T4", "-f", "-o", file + ".part"], stdin=subprocess.PIPE)
+
+        # 4 KiB blocks: the storage's own size
+        for at in range(0, sectors, CHUNK << 11):
+            count = min(CHUNK << 11, sectors - at)
+            b = read(link, f"dd if=/dev/{dev} bs=4096 skip={(skip + at) // 8} count={count // 8} 2>/dev/null", 120, count * 512)
+            h.update(b)
+            z.stdin.write(b)
+            n += len(b)
+        z.stdin.close()
+        if z.wait() != 0 or n != sectors * 512:
+            sys.exit(f"{name}: {n} of {sectors * 512} bytes came")
+        there = run(link, f"echo 3 > /proc/sys/vm/drop_caches; dd if=/dev/{dev} bs=4096 skip={skip // 8} count={sectors // 8} 2>/dev/null | sha256sum", 400).split()[0]
+        if there != h.hexdigest():
+            sys.exit(f"{name}: the second reading differs")
+        os.rename(file + ".part", file)
+        with open(f"{to}/SHA256SUMS.raw", "a") as f:
+            f.write(f"{there}  {name}.img\n")
+        print(f"ok {name} {sectors >> 11} MiB", flush=True)
+    with open(f"{to}/COMPLETE", "w") as f:
+        f.write("\n".join(j[0] for j in jobs) + "\n")
+    print("backup complete")
+
+
+main()

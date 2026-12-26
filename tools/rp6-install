@@ -1,0 +1,65 @@
+#!/bin/sh
+# Installs the system on the RP6's internal storage, over USB: tools/rp6-install SHARD_OUT BACKUP_FOLDER TABLE_FOLDER check|erase
+# Runs only on the one-time install kernel, which refuses to touch the device's own partitions (nvdata1 to ssd, misc) and every
+# other storage unit. The card must be in: game and saves are copied from there.
+# "erase" ERASES everything else: new partition table (zircon-boot, zircon-saves, zircon-game), new filesystems. "check" only looks.
+# TABLE_FOLDER: old-start/old-end.bin and new-start/new-end.bin, the first 6 and the last 2 blocks of 4 KiB. A device whose table is
+# neither the old nor the new one isn't touched.
+set -eu
+here=$(dirname "$0"); i=$1/images; backup=$2; t=$3; what=$4
+files="Image.gz rootfs.cpio.gz qcs8550-shard-rp6.dtb"
+end=30150654
+run() { "$here/rp6" run "$@"; }
+sum() { sha256sum "$1" | cut -d' ' -f1; }
+[ -s "$backup/COMPLETE" ] || { echo "no complete backup in $backup" >&2; exit 1; }
+table() { run "dd if=/dev/sda bs=4096 count=6 iflag=direct 2>/dev/null | sha256sum; dd if=/dev/sda bs=4096 skip=$end count=2 iflag=direct 2>/dev/null | sha256sum" | cut -d' ' -f1 | tr '\n' ' '; }
+old="$(sum "$t/old-start.bin") $(sum "$t/old-end.bin") "; new="$(sum "$t/new-start.bin") $(sum "$t/new-end.bin") "
+run 'set -e
+[ "$(uname -r)" = 7.4.0-shard-install ] || { echo "not the install kernel"; exit 1; }
+[ "$(cat /sys/class/block/sda/size)" = 241205248 ] || { echo "sda is not the expected unit"; exit 1; }
+! grep -q "^/dev/sda" /proc/mounts || { echo "the internal storage is in use"; exit 1; }
+[ -s /game/shard-game.txt ] && grep -q " /saves " /proc/mounts || { echo "no game or saves on the card"; exit 1; }
+[ -x /sbin/mke2fs ] || [ -x /usr/sbin/mke2fs ]; df -h /game /saves | tail -n 2'
+now=$(table)
+case $now in "$old") echo "partition table: as backed up" ;; "$new") echo "partition table: already the new one" ;; *) echo "unknown partition table: $now" >&2; exit 1 ;; esac
+# The parts that must not change, before and after
+keep='for n in 1 2 3 4 5 6 7 8 9 10 12; do sha256sum /dev/sda$n; done; for d in b c d e f; do dd if=/dev/sd$d bs=1M count=64 2>/dev/null | sha256sum; done'
+before=$(run -t 100 "$keep")
+[ "$what" = erase ] || { echo "$before" | wc -l; exit 0; }
+"$here/rp6" game off > /dev/null
+if [ "$now" = "$old" ]; then
+	for p in start end; do "$here/rp6" put "$t/new-$p.bin" /tmp/new-$p.bin; done
+	# The copy at the end first: whenever this breaks off, one of the two is whole.
+	run "set -e; dd if=/tmp/new-end.bin of=/dev/sda bs=4096 seek=$end conv=notrunc,fsync 2>/dev/null; dd if=/tmp/new-start.bin of=/dev/sda bs=4096 conv=notrunc,fsync 2>/dev/null"
+	[ "$(table)" = "$new" ] || { echo "the partition table didn't arrive" >&2; exit 1; }
+	echo "new partition table written"
+fi
+run 'blockdev --rereadpt /dev/sda; sleep 1; set -e; for w in sda11:zircon-boot:2044 sda13:zircon-saves:8192 sda14:zircon-game:107412; do
+	d=${w%%:*}; r=${w#*:}; grep -qx "PARTNAME=${r%%:*}" /sys/class/block/$d/uevent; [ $(($(cat /sys/class/block/$d/size) / 2048)) = ${r#*:} ]; echo "$w"; done'
+f=$(mktemp); truncate -s 2044M "$f"; mkfs.fat -F 16 -S 4096 -s 8 -n ZIRCON "$f" > /dev/null; truncate -s 4M "$f"
+"$here/rp6" put "$f" /tmp/fat.bin; rm -f "$f"
+run -t 300 'set -e; dd if=/tmp/fat.bin of=/dev/sda11 bs=1M conv=fsync 2>/dev/null; rm /tmp/fat.bin
+mke2fs -q -F -t ext4 -L zircon-saves /dev/sda13
+# One big game: few, large files. No space kept back for root.
+mke2fs -q -F -t ext4 -T largefile -m 0 -L zircon-game /dev/sda14
+mkdir -p /tmp/g /tmp/s; mount -t ext4 /dev/sda13 /tmp/s; mount -t ext4 /dev/sda14 /tmp/g
+cp -a /saves/. /tmp/s/; echo "filesystems made, saves copied"'
+# In a session of its own (the link ends what a command leaves behind); asking keeps the device awake.
+run 'rm -f /tmp/copied; setsid sh -c "(cp -a /game/. /tmp/g/ && sync && echo done > /tmp/copied || echo failed > /tmp/copied) > /tmp/copy.txt 2>&1" < /dev/null > /dev/null 2>&1 & sleep 1'
+until run '[ -e /tmp/copied ]'; do run 'df -h /tmp/g | tail -n 1'; sleep 15; done
+run 'cat /tmp/copied /tmp/copy.txt; grep -qx done /tmp/copied'
+run -t 900 'set -e; echo 3 > /proc/sys/vm/drop_caches
+sums() { cd $1; find . -type f ! -path "./cache/*" ! -path "./lost+found/*" | sort | tr "\n" "\0" | xargs -0 sha256sum; }
+sums /game > /tmp/a; sums /tmp/g > /tmp/b; cmp /tmp/a /tmp/b; echo "game: $(wc -l < /tmp/a) files the same"
+sums /saves > /tmp/a; sums /tmp/s > /tmp/b; cmp /tmp/a /tmp/b; echo "saves: $(wc -l < /tmp/a) files the same"
+cd /; umount /tmp/g; umount /tmp/s'
+# The boot files go last: until then the loader finds nothing to start here and shows its menu.
+run 'mkdir -p /tmp/esp && mount -t vfat /dev/sda11 /tmp/esp && mkdir -p /tmp/esp/zircon /tmp/esp/loader/entries'
+for f in $files; do "$here/rp6" put "$i/$f" "/tmp/esp/zircon/$f"; done
+sed 's/^options .*/& shard.disk=internal/; s#/shard/#/zircon/#' "$i/shard.conf" > "$i/zircon.conf"
+"$here/rp6" put "$i/zircon.conf" /tmp/esp/loader/entries/zircon.conf
+sums=$(cd "$i" && sha256sum $files)
+run "set -e; cd /; umount /tmp/esp; mount -t vfat /dev/sda11 /tmp/esp; cd /tmp/esp/zircon; echo '$sums' | sha256sum -c
+cat ../loader/entries/zircon.conf; cd /; umount /tmp/esp; sync"
+[ "$(run -t 100 "$keep")" = "$before" ] && echo "the device's own partitions are unchanged" || { echo "THE DEVICE'S OWN PARTITIONS CHANGED" >&2; exit 1; }
+echo installed
