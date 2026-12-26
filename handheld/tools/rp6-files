@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Copies a folder into a folder of a running Zircon, over USB: tools/rp6-files FOLDER /game/NAME
+
+For games on the internal storage; the system and a game keep running. Links are followed. Each file is compared after it is
+sent and gets its name only then, so a copy that broke off goes on where it stopped: a file that is there with its size stays.
+"""
+import sys
+sys.dont_write_bytecode = True
+import hashlib, importlib.machinery, importlib.util, io, os, shlex, time
+
+here = os.path.dirname(os.path.realpath(__file__))
+loader = importlib.machinery.SourceFileLoader("rp6", os.path.join(here, "rp6"))
+rp6 = importlib.util.module_from_spec(importlib.util.spec_from_loader("rp6", loader))
+loader.exec_module(rp6)
+CHUNK = 32 << 20
+
+
+def main(top, to):
+    if not to.startswith("/game/") or ".." in to:
+        sys.exit("only into a folder of /game")
+    link = rp6.Link()
+
+    def sh(script, seconds=300):
+        out = io.BytesIO()
+        if code := link.run(script, seconds, out):
+            sys.exit(f"on the device: exit {code}: {out.getvalue().decode(errors='replace')}")
+        return out.getvalue().decode(errors="replace")
+
+    q = shlex.quote
+    files = sorted(os.path.relpath(os.path.join(d, f), top) for d, _, fs in os.walk(top, followlinks=True) for f in fs)
+    dirs = sorted({os.path.dirname(f) for f in files})
+    sh("".join(f"mkdir -p {q(os.path.join(to, d))}\n" for d in dirs) + "true")
+    there = {}
+    for l in sh(f"cd {q(to)} && find . -type f -exec stat -c '%s %n' {{}} +").splitlines():
+        size, _, name = l.partition(" ")
+        there[os.path.normpath(name)] = int(size)
+    size = {f: os.path.getsize(os.path.join(top, f)) for f in files}
+    todo = [f for f in files if there.get(f) != size[f]]
+    need = sum(size[f] for f in todo)
+    free = int(sh("df -k /game | awk 'NR==2{print $4}'")) * 1024
+    if need > free - (1 << 30):
+        sys.exit(f"no room: {need >> 20} MB to send, {free >> 20} MB free")
+    print(f"{len(todo)} of {len(files)} files to send, {need >> 20} MB", flush=True)
+    began, sent, told = time.time(), 0, 0
+    for f in todo:
+        goal = os.path.join(to, f)
+        part = q(goal + ".part")
+        total = hashlib.sha256()
+        with open(os.path.join(top, f), "rb") as src:
+            mode = os.fstat(src.fileno()).st_mode & 0o777
+            sh(f": > {part}")
+            while data := src.read(CHUNK):
+                total.update(data)
+                link.put(data, 0o600, "/tmp/piece")
+                sh(f"cat /tmp/piece >> {part}")
+                sent += len(data)
+                if sent - told >= 1 << 30:
+                    told = sent
+                    print(f"{sent >> 20} of {need >> 20} MB, {sent / (1 << 20) / (time.time() - began):.0f} MB/s", flush=True)
+        if sh(f"sync {part}; sha256sum < {part}", 900).split()[0] != total.hexdigest():
+            sys.exit(f"{f}: arrived differently; run it again")
+        sh(f"chmod {mode:o} {part} && mv {part} {q(goal)}")
+    sh("rm -f /tmp/piece; sync")
+    print(f"all {len(files)} files are there, {time.time() - began:.0f} s", flush=True)
+
+
+if len(sys.argv) != 3:
+    sys.exit(__doc__)
+try:
+    main(sys.argv[1], sys.argv[2].rstrip("/"))
+except rp6.Gone as e:
+    sys.exit(f"rp6-files: {e}; run it again to go on")
