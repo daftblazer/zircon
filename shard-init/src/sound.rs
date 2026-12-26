@@ -8,6 +8,7 @@ use std::time::Duration;
 pub const RUNTIME_DIR: &str = "/run/shard";
 static WANTED: AtomicBool = AtomicBool::new(true);
 static STEPS: AtomicI32 = AtomicI32::new(0);
+static PERCENT: AtomicI32 = AtomicI32::new(0);
 
 fn command(program: &str) -> Command {
     let mut c = Command::new(program);
@@ -48,6 +49,7 @@ pub fn start() {
         let _ = command("udevadm").args(["trigger", "--action=add"]).status();
         let programs = ["pipewire", "wireplumber"];
         let mut running: [Option<Child>; 2] = [None, None];
+        let mut turns = 0u32;
         while WANTED.load(Ordering::Relaxed) {
             for (child, program) in running.iter_mut().zip(programs) {
                 match child.as_mut().map(Child::try_wait) {
@@ -57,12 +59,18 @@ pub fn start() {
                 }
                 *child = service(program);
             }
+            // Plugging headphones in changes it too.
+            turns += 1;
+            if turns < 10 || turns % 5 == 0 {
+                ask_volume();
+            }
             // Ended ones start again a second later, not at once: one that can't run mustn't keep the processor busy.
             for _ in 0..20 {
                 let by = STEPS.swap(0, Ordering::Relaxed);
                 if by != 0 {
                     let to = format!("{}%{}", by.abs() * 5, if by > 0 { '+' } else { '-' });
                     let _ = command("wpctl").args(["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &to]).status();
+                    ask_volume();
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -73,6 +81,22 @@ pub fn start() {
         }
         WANTED.store(true, Ordering::Relaxed);
     });
+}
+
+fn ask_volume() {
+    let said = command("wpctl").args(["get-volume", "@DEFAULT_AUDIO_SINK@"]).stderr(Stdio::null()).output();
+    if let Some(v) = said.ok().and_then(|o| volume_in(&String::from_utf8_lossy(&o.stdout))) {
+        PERCENT.store(v, Ordering::Relaxed);
+    }
+}
+
+/// "Volume: 0.40" is 40.
+fn volume_in(said: &str) -> Option<i32> {
+    said.split_whitespace().nth(1)?.parse::<f64>().ok().map(|v| (v * 100.0).round() as i32)
+}
+
+pub fn percent() -> i32 {
+    PERCENT.load(Ordering::Relaxed)
 }
 
 /// Whether programs can reach the sound service.
@@ -93,5 +117,15 @@ pub fn stop() {
             return;
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reads_the_volume() {
+        assert_eq!(super::volume_in("Volume: 0.40\n"), Some(40));
+        assert_eq!(super::volume_in("Volume: 1.00 [MUTED]"), Some(100));
+        assert_eq!(super::volume_in(""), None);
     }
 }

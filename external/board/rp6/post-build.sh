@@ -12,3 +12,7 @@ for f in qcom/a740_sqe.fw qcom/gmu_gen70200.bin qcom/sm8550/a740_zap.mbn qcom/sm
 	[ -s "$SHARD_FW/$f" ] || { echo "firmware missing: $f (looked in SHARD_FW)" >&2; exit 1; }
 	install -Dm644 "$SHARD_FW/$f" "$1/lib/firmware/$f"
 done
+# Zircon's interface and its gamepad service, built outside Buildroot. Without them Shard starts the game directly.
+for f in zircon-ui zircon-input; do
+	[ -z "$SHARD_ZIRCON" ] || install -Dm755 "$SHARD_ZIRCON/$f" "$1/usr/bin/$f"
+done

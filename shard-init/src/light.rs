@@ -58,6 +58,11 @@ pub fn start() {
     }
 }
 
+/// For the interface: the step, as percent of the brightest.
+pub fn percent() -> i64 {
+    device().and_then(|(dir, max)| chosen(&dir, max)).map_or(0, |s| s * 100 / STEPS)
+}
+
 pub fn change(by: i32) {
     if let Some(now) = device().and_then(|(dir, max)| chosen(&dir, max)) {
         let to = (now + i64::from(by)).clamp(1, STEPS);

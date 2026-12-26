@@ -3,6 +3,7 @@
 mod canvas;
 mod clock;
 mod clocks;
+mod desk;
 mod facts;
 mod keys;
 mod light;
@@ -80,6 +81,7 @@ fn main() {
     let mut light = rest::Light::Full;
     let mut kept_light = None;
     let mut own_light = false;
+    let mut desk = desk::Desk::default();
     let mut rest_until: Option<Option<Duration>> = None;
     // The picture and its light start anew when the screen changes hands.
     let mut screen_since = Instant::now();
@@ -201,6 +203,17 @@ fn main() {
                 }
                 keys::Press::Volume(by) => sound::change(by),
                 keys::Press::Brightness(by) => light::change(by),
+            }
+        }
+        for ask in desk.asks() {
+            match ask {
+                desk::Ask::Volume(by) => sound::change(by),
+                desk::Ask::Brightness(by) => light::change(by),
+                desk::Ask::Sleep => rest_until = Some(None),
+                desk::Ask::Off => {
+                    game_over(&mut game, log_ready);
+                    power_off("asked by the interface", log_ready, picture_at)
+                }
             }
         }
         if idle >= run_limit {

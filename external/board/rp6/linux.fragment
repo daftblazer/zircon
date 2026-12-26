@@ -160,3 +160,6 @@ CONFIG_PINCTRL_SM8550_LPASS_LPI=y
 CONFIG_PM_DEBUG=y
 CONFIG_PM_ADVANCED_DEBUG=y
 CONFIG_QCOM_STATS=y
+
+# Zircon mirrors the gamepad onto a virtual one that games see.
+CONFIG_INPUT_UINPUT=y

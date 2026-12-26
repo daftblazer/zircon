@@ -4,6 +4,8 @@ SHARD_OUT ?= $(CURDIR)/build
 SHARD_DL  ?= $(CURDIR)/dl
 # Where the device's own firmware lies (adsp.mbn, adsp_dtb.mbn, *.jsn from Retroid's system). Not ours to put into git.
 export SHARD_FW ?= $(CURDIR)/firmware
+# Folder with zircon-ui and zircon-input for this device; empty: an image without the interface.
+export SHARD_ZIRCON ?=
 # The kernel stores who built it: keep the builder's names out of images.
 export KBUILD_BUILD_USER = shard
 export KBUILD_BUILD_HOST = shard

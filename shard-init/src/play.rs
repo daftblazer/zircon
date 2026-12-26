@@ -42,24 +42,55 @@ pub fn find() -> Result<Game, String> {
     parse(&fs::read_to_string(format!("{GAME_DIR}/shard-game.txt")).map_err(|e| format!("shard-game.txt: {e}"))?)
 }
 
-fn command(game: &Game, saves: &Path) -> Command {
-    let own = saves.join("games").join(&game.id);
+/// The game as a medium for Zircon's interface: a folder with its novadisc.toml and pictures, and `game` leading to its files.
+const MEDIUM: &str = "/game/shard-medium";
+const MEDIA_DIR: &str = "/run/shard/media";
+const INTERFACE: &str = "/usr/bin/zircon-ui";
+/// Mirrors the gamepad onto a virtual one: the game sees that one, and the menu over the game can take it away.
+const GAMEPADS: &str = "/usr/bin/zircon-input";
+
+pub fn has_interface() -> bool {
+    Path::new(INTERFACE).exists() && Path::new(MEDIUM).join("novadisc.toml").exists()
+}
+
+/// Zircon's interface in gamescope; it starts the game, draws the menu over it and is the home screen after it.
+fn interface(saves: &Path) -> Command {
     let mut c = Command::new("gamescope");
-    c.args(["-W", "1920", "-H", "1080", "-r", "120", "--force-orientation", "left", "--rt", "--expose-wayland", "--"])
-        .arg(Path::new(GAME_DIR).join(&game.program))
-        .current_dir(GAME_DIR)
-        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+    c.args(["-W", "1920", "-H", "1080", "-r", "120", "--force-orientation", "left", "--rt", "-e", "-f", "--"])
+        .args([INTERFACE, "--no-boot", "--media-dir", MEDIA_DIR, "--data-dir"])
+        .arg(saves.join("zircon"))
+        .current_dir("/")
+        .env("gamescope_backend_virtual_connector_strategy", "SingleApplication")
+        .env("ZIRCON_HANDHELD", RUNTIME_DIR)
+        .env("HOME", saves.join("zircon/user"))
+        .env("XDG_DATA_HOME", saves.join("zircon/user/.local/share"));
+    surroundings(&mut c, saves);
+    c
+}
+
+/// What every program on the screen gets.
+fn surroundings(c: &mut Command, saves: &Path) {
+    c.env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
         .env("LIBSEAT_BACKEND", "builtin")
         .env("XDG_RUNTIME_DIR", RUNTIME_DIR)
-        .env("HOME", own.join("home"))
-        .env("XDG_DATA_HOME", own.join("data"))
-        .env("XDG_CONFIG_HOME", own.join("config"))
         // Compiled shaders: gamescope's own take 17 s to make again.
         .env("XDG_CACHE_HOME", saves.join("cache"))
         .stdin(Stdio::null());
     if let Some(zone) = crate::clock::zone() {
         c.env("TZ", zone);
     }
+}
+
+fn command(game: &Game, saves: &Path) -> Command {
+    let own = saves.join("games").join(&game.id);
+    let mut c = Command::new("gamescope");
+    c.args(["-W", "1920", "-H", "1080", "-r", "120", "--force-orientation", "left", "--rt", "--expose-wayland", "--"])
+        .arg(Path::new(GAME_DIR).join(&game.program))
+        .current_dir(GAME_DIR)
+        .env("HOME", own.join("home"))
+        .env("XDG_DATA_HOME", own.join("data"))
+        .env("XDG_CONFIG_HOME", own.join("config"));
+    surroundings(&mut c, saves);
     c
 }
 
@@ -70,13 +101,41 @@ pub fn start(game: &Game) -> Result<Child, String> {
     for d in [own.join("home"), own.join("data"), own.join("config"), saves.join("cache")] {
         fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
-    let mut c = command(game, saves);
+    let mut c = if has_interface() {
+        for d in ["zircon/user/.local/share", "zircon"] {
+            let _ = fs::create_dir_all(saves.join(d));
+        }
+        // It lists the folders in MEDIA_DIR; a link there wouldn't count as one.
+        let _ = fs::create_dir_all(format!("{MEDIA_DIR}/game"));
+        if !Path::new(MEDIA_DIR).join("game/novadisc.toml").exists() {
+            crate::mount(MEDIUM, &format!("{MEDIA_DIR}/game"), "", libc::MS_BIND);
+        }
+        interface(saves)
+    } else {
+        command(game, saves)
+    };
     if let Ok(log) = fs::File::create("/run/shard/game.txt") {
         if let Ok(both) = log.try_clone() {
             c.stdout(log).stderr(both);
         }
     }
-    c.process_group(0).spawn().map_err(|e| format!("gamescope: {e}"))
+    let child = c.process_group(0).spawn().map_err(|e| format!("gamescope: {e}"))?;
+    if has_interface() {
+        let state = saves.join("zircon/input");
+        let _ = fs::create_dir_all("/run/zircon-input").and_then(|()| fs::create_dir_all(&state));
+        let mut pads = Command::new(GAMEPADS);
+        pads.env("ZIRCON_INPUT_STATE", state).stdin(Stdio::null());
+        if let Ok(log) = fs::File::create("/run/shard/gamepads.txt") {
+            if let Ok(both) = log.try_clone() {
+                pads.stdout(log).stderr(both);
+            }
+        }
+        // In the same group, so it ends with the rest.
+        if let Err(e) = pads.process_group(child.id() as i32).spawn() {
+            crate::say(&format!("{GAMEPADS}: {e}"));
+        }
+    }
+    Ok(child)
 }
 
 /// Asks the game's processes to end, waits for them, then ends what is left.
