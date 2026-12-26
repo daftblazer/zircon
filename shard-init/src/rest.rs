@@ -8,15 +8,14 @@ pub enum Light {
     Dark,
 }
 
-/// Until dim, until dark. Shard's own pictures stand still, so they go soon; a game may be showing a long scene.
-const OURS: [Duration; 2] = [Duration::from_secs(30), Duration::from_secs(60)];
-const PROGRAM: [Duration; 2] = [Duration::from_secs(300), Duration::from_secs(600)];
+/// Without a button or stick. Long enough for a game's scenes.
+const DIM_AFTER: Duration = Duration::from_secs(300);
+const DARK_AFTER: Duration = Duration::from_secs(600);
 
-pub fn light(untouched: Duration, screen_is_ours: bool) -> Light {
-    let [dim, dark] = if screen_is_ours { OURS } else { PROGRAM };
+pub fn light(untouched: Duration) -> Light {
     match untouched {
-        t if t >= dark => Light::Dark,
-        t if t >= dim => Light::Dim,
+        t if t >= DARK_AFTER => Light::Dark,
+        t if t >= DIM_AFTER => Light::Dim,
         _ => Light::Full,
     }
 }
@@ -26,9 +25,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_still_picture_goes_sooner_than_a_game() {
-        let at = |s, ours| light(Duration::from_secs(s), ours);
-        assert_eq!([at(29, true), at(30, true), at(60, true)], [Light::Full, Light::Dim, Light::Dark]);
-        assert_eq!([at(299, false), at(300, false), at(600, false)], [Light::Full, Light::Dim, Light::Dark]);
+    fn first_dim_then_dark() {
+        let at = |s| light(Duration::from_secs(s));
+        assert_eq!([at(299), at(300), at(599), at(600)], [Light::Full, Light::Dim, Light::Dim, Light::Dark]);
     }
 }

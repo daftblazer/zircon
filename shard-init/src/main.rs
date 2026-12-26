@@ -169,7 +169,7 @@ fn main() {
         }
         let presses = keys.presses();
         let was_dark = light == rest::Light::Dark;
-        let new_light = rest::light(keys.touched().max(Some(screen_since)).map_or(now, |t| t.elapsed()), screen_is_ours);
+        let new_light = rest::light(keys.touched().max(Some(screen_since)).map_or(now, |t| t.elapsed()));
         if lit && new_light != light {
             light::rest(light, new_light, &mut kept_light);
             light = new_light;
