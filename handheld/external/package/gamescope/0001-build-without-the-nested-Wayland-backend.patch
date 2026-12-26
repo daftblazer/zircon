@@ -1,0 +1,35 @@
+Subject: [PATCH] build without the nested Wayland backend
+
+It draws window frames through libdecor (and with that pango and cairo) and is only for a window on a desktop.
+---
+--- a/src/main.cpp	2026-12-25 10:17:33.126568688 -0600
++++ b/src/main.cpp	2026-12-25 10:17:33.126671570 -0600
+@@ -1002,7 +1002,8 @@
+ 			break;
+ 
+ 		case gamescope::GamescopeBackend::Wayland:
+-			gamescope::IBackend::Set<gamescope::CWaylandBackend>();
++			fprintf( stderr, "gamescope: built without the nested Wayland backend\n" );
++			return 1;
+ #if HAVE_SDL2
+ 			if ( !GetBackend() )
+ 				gamescope::IBackend::Set<gamescope::CSDLBackend>();
+--- a/src/meson.build	2026-12-25 10:17:33.126403962 -0600
++++ b/src/meson.build	2026-12-25 10:17:33.126443726 -0600
+@@ -47,7 +47,7 @@
+   default_options: ['default_library=static'],
+ )
+ 
+-libdecor_dep = dependency('libdecor-0')
++libdecor_dep = dependency('', required: false)
+ 
+ glsl_compiler = find_program('glslang', 'glslangValidator', native: true)
+ 
+@@ -109,7 +109,6 @@
+ 
+ src = [
+   'Backends/HeadlessBackend.cpp',
+-  'Backends/WaylandBackend.cpp',
+   'Utils/DirHelpers.cpp',
+   'Utils/TempFiles.cpp',
+   'Utils/Version.cpp',

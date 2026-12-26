@@ -1,0 +1,294 @@
+Subject: [PATCH] input: joystick: serial gamepad of the AYN and Retroid handhelds
+
+A small driver for the protocol of ROCKNIX's and ArmadaOS's rsinput driver by Teguh Sobirin.
+---
+diff --git c/drivers/input/joystick/Kconfig i/drivers/input/joystick/Kconfig
+index 7755e5b..26f0495 100644
+--- c/drivers/input/joystick/Kconfig
++++ i/drivers/input/joystick/Kconfig
+@@ -422,4 +422,10 @@ config JOYSTICK_SEESAW
+ 	  To compile this driver as a module, choose M here: the module will be
+ 	  called adafruit-seesaw.
+ 
++config JOYSTICK_RSINPUT
++	tristate "Serial gamepad of the AYN and Retroid handhelds"
++	depends on SERIAL_DEV_BUS
++	help
++	  The built-in buttons, sticks and triggers, read by a microcontroller.
++
+ endif
+diff --git c/drivers/input/joystick/Makefile i/drivers/input/joystick/Makefile
+index 9976f59..0afa644 100644
+--- c/drivers/input/joystick/Makefile
++++ i/drivers/input/joystick/Makefile
+@@ -41,3 +41,4 @@ obj-$(CONFIG_JOYSTICK_WARRIOR)		+= warrior.o
+ obj-$(CONFIG_JOYSTICK_WALKERA0701)	+= walkera0701.o
+ obj-$(CONFIG_JOYSTICK_XPAD)		+= xpad.o
+ obj-$(CONFIG_JOYSTICK_ZHENHUA)		+= zhenhua.o
++obj-$(CONFIG_JOYSTICK_RSINPUT)		+= rsinput.o
+diff --git c/drivers/input/joystick/rsinput.c i/drivers/input/joystick/rsinput.c
+new file mode 100644
+index 0000000..05ee26d
+--- /dev/null
++++ i/drivers/input/joystick/rsinput.c
+@@ -0,0 +1,260 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * The serial gamepad in the AYN and Retroid handhelds: a microcontroller that sends the state of all buttons, sticks and triggers.
++ *
++ * Protocol from the RSInput driver, Copyright (C) 2024 Teguh Sobirin <teguh@sobir.in>, and its fixes in ROCKNIX and ArmadaOS.
++ *
++ * Frame: A5 D3 5A 3D, sequence, command, length (16 bit, little endian), data, XOR of everything after the first four bytes.
++ */
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/input.h>
++#include <linux/module.h>
++#include <linux/property.h>
++#include <linux/regulator/consumer.h>
++#include <linux/serdev.h>
++#include <linux/unaligned.h>
++
++#define HEAD		4	/* bytes of the start mark */
++#define DATA		8	/* where the data begins */
++#define FRAME_MIN	(DATA + 1)
++#define CMD_COMMON	0x01
++#define CMD_STATUS	0x02
++#define COMMON_VERSION	0x02
++#define COMMON_SET	0x05
++#define STATUS_LEN	14
++#define TRIGGER_RELEASE	0x610	/* what a trigger sends when it is let go; pulling it lowers the value */
++
++static const u8 rsinput_head[HEAD] = { 0xa5, 0xd3, 0x5a, 0x3d };
++
++/* In the order of the bits. */
++static const unsigned int rsinput_keys[] = {
++	BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT,
++	BTN_NORTH, BTN_WEST, BTN_EAST, BTN_SOUTH,
++	BTN_TL, BTN_TR, BTN_SELECT, BTN_START,
++	BTN_THUMBL, BTN_THUMBR, BTN_MODE, BTN_BACK,
++};
++
++/* The sticks' axes in the order of the data; all four count backwards unless inverted. */
++static const struct {
++	unsigned int code;
++	const char *invert;
++} rsinput_axes[] = {
++	{ ABS_X, "invert-x" }, { ABS_Y, "invert-y" }, { ABS_RX, "invert-rx" }, { ABS_RY, "invert-ry" },
++};
++
++struct rsinput {
++	struct serdev_device *serdev;
++	struct input_dev *input;
++	struct regulator *vdd;
++	struct gpio_desc *boot, *enable, *reset;
++	int sign[ARRAY_SIZE(rsinput_axes)];
++	u8 sequence;
++	size_t fill;
++	u8 buf[512];
++};
++
++static u8 rsinput_checksum(const u8 *frame, size_t len)
++{
++	u8 sum = 0;
++
++	for (size_t i = HEAD; i < len - 1; i++)
++		sum ^= frame[i];
++	return sum;
++}
++
++static int rsinput_send(struct rsinput *rs, const u8 *data, u8 len)
++{
++	u8 frame[32];
++
++	if (WARN_ON(len + FRAME_MIN > sizeof(frame)))
++		return -EINVAL;
++	memcpy(frame, rsinput_head, HEAD);
++	frame[4] = rs->sequence++;
++	frame[5] = CMD_COMMON;
++	put_unaligned_le16(len, &frame[6]);
++	memcpy(&frame[DATA], data, len);
++	frame[DATA + len] = rsinput_checksum(frame, len + FRAME_MIN);
++	return serdev_device_write_buf(rs->serdev, frame, len + FRAME_MIN);
++}
++
++static int rsinput_start(struct rsinput *rs)
++{
++	static const u8 version[] = { COMMON_VERSION };
++	static const u8 params[] = { COMMON_SET, 1, 0, 0, 0, 6, 0, 0, 0, 2 };
++	int ret;
++
++	gpiod_set_value_cansleep(rs->boot, 0);
++	gpiod_set_value_cansleep(rs->reset, 0);
++	msleep(100);
++	gpiod_set_value_cansleep(rs->enable, 1);
++	gpiod_set_value_cansleep(rs->reset, 1);
++	msleep(100);
++	ret = rsinput_send(rs, version, sizeof(version));
++	if (ret < 0)
++		return ret;
++	msleep(100);
++	ret = rsinput_send(rs, params, sizeof(params));
++	return ret < 0 ? ret : 0;
++}
++
++static void rsinput_status(struct rsinput *rs, const u8 *data)
++{
++	struct input_dev *input = rs->input;
++	u16 keys = get_unaligned_le16(data);
++
++	for (int i = 0; i < ARRAY_SIZE(rsinput_keys); i++)
++		input_report_key(input, rsinput_keys[i], keys & BIT(i));
++	input_report_abs(input, ABS_Z, max(0, TRIGGER_RELEASE - (s16)get_unaligned_le16(data + 2)));
++	input_report_abs(input, ABS_RZ, max(0, TRIGGER_RELEASE - (s16)get_unaligned_le16(data + 4)));
++	for (int i = 0; i < ARRAY_SIZE(rsinput_axes); i++)
++		input_report_abs(input, rsinput_axes[i].code, rs->sign[i] * (s16)get_unaligned_le16(data + 6 + 2 * i));
++	input_sync(input);
++}
++
++static void rsinput_frame(struct rsinput *rs, const u8 *frame, size_t len)
++{
++	const u8 *data = frame + DATA;
++
++	if (frame[5] == CMD_STATUS && len >= STATUS_LEN)
++		rsinput_status(rs, data);
++	else if (frame[5] == CMD_COMMON && len && data[0] == COMMON_VERSION)
++		dev_info(&rs->serdev->dev, "controller version %*pE\n", (int)min(len - 1, 40), data + 1);
++}
++
++/* The bytes come in pieces that have nothing to do with the frames. What isn't taken here comes again. */
++static size_t rsinput_receive(struct serdev_device *serdev, const u8 *data, size_t count)
++{
++	struct rsinput *rs = serdev_device_get_drvdata(serdev);
++	size_t at = 0, len;
++
++	count = min(count, sizeof(rs->buf) - rs->fill);
++	memcpy(rs->buf + rs->fill, data, count);
++	rs->fill += count;
++
++	while (rs->fill - at >= FRAME_MIN) {
++		const u8 *frame = rs->buf + at;
++
++		len = get_unaligned_le16(&frame[6]);
++		if (memcmp(frame, rsinput_head, HEAD) || len + FRAME_MIN > sizeof(rs->buf)) {
++			at++;
++			continue;
++		}
++		if (rs->fill - at < len + FRAME_MIN)
++			break;
++		if (rsinput_checksum(frame, len + FRAME_MIN) != frame[len + DATA]) {
++			dev_warn_ratelimited(&serdev->dev, "frame with a wrong checksum\n");
++			at++;
++			continue;
++		}
++		rsinput_frame(rs, frame, len);
++		at += len + FRAME_MIN;
++	}
++	rs->fill -= at;
++	memmove(rs->buf, rs->buf + at, rs->fill);
++	return count;
++}
++
++static const struct serdev_device_ops rsinput_ops = {
++	.receive_buf = rsinput_receive,
++	.write_wakeup = serdev_device_write_wakeup,
++};
++
++static int rsinput_probe(struct serdev_device *serdev)
++{
++	struct device *dev = &serdev->dev;
++	u32 range = 0x580, deadzone = 0, id[4] = {};
++	struct input_dev *input;
++	struct rsinput *rs;
++	int ret;
++
++	rs = devm_kzalloc(dev, sizeof(*rs), GFP_KERNEL);
++	if (!rs)
++		return -ENOMEM;
++	rs->serdev = serdev;
++	serdev_device_set_drvdata(serdev, rs);
++
++	ret = devm_regulator_get_enable(dev, "vdd");
++	if (ret)
++		return dev_err_probe(dev, ret, "no power supply\n");
++	rs->boot = devm_gpiod_get_optional(dev, "boot", GPIOD_OUT_HIGH);
++	if (IS_ERR(rs->boot))
++		return dev_err_probe(dev, PTR_ERR(rs->boot), "boot pin\n");
++	rs->enable = devm_gpiod_get_optional(dev, "enable", GPIOD_OUT_HIGH);
++	if (IS_ERR(rs->enable))
++		return dev_err_probe(dev, PTR_ERR(rs->enable), "enable pin\n");
++	rs->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(rs->reset))
++		return dev_err_probe(dev, PTR_ERR(rs->reset), "reset pin\n");
++
++	input = devm_input_allocate_device(dev);
++	if (!input)
++		return -ENOMEM;
++	rs->input = input;
++	input->name = "Gamepad";
++	input->phys = "rsinput/input0";
++	device_property_read_string(dev, "gamepad-name", &input->name);
++	device_property_read_u32(dev, "gamepad-bus", &id[0]);
++	device_property_read_u32(dev, "gamepad-vid", &id[1]);
++	device_property_read_u32(dev, "gamepad-pid", &id[2]);
++	device_property_read_u32(dev, "gamepad-rev", &id[3]);
++	input->id = (struct input_id){ .bustype = id[0], .vendor = id[1], .product = id[2], .version = id[3] };
++
++	device_property_read_u32(dev, "axis-range", &range);
++	device_property_read_u32(dev, "axis-deadzone", &deadzone);
++	for (int i = 0; i < ARRAY_SIZE(rsinput_keys); i++)
++		input_set_capability(input, EV_KEY, rsinput_keys[i]);
++	for (int i = 0; i < ARRAY_SIZE(rsinput_axes); i++) {
++		rs->sign[i] = device_property_read_bool(dev, rsinput_axes[i].invert) ? 1 : -1;
++		input_set_abs_params(input, rsinput_axes[i].code, -(int)range, range, 0, deadzone);
++	}
++	input_set_abs_params(input, ABS_Z, 0, TRIGGER_RELEASE, 0, 30);
++	input_set_abs_params(input, ABS_RZ, 0, TRIGGER_RELEASE, 0, 30);
++	ret = input_register_device(input);
++	if (ret)
++		return ret;
++
++	serdev_device_set_client_ops(serdev, &rsinput_ops);
++	ret = devm_serdev_device_open(dev, serdev);
++	if (ret)
++		return dev_err_probe(dev, ret, "serial port\n");
++	serdev_device_set_baudrate(serdev, 115200);
++	serdev_device_set_flow_control(serdev, false);
++	return rsinput_start(rs);
++}
++
++static void rsinput_remove(struct serdev_device *serdev)
++{
++	struct rsinput *rs = serdev_device_get_drvdata(serdev);
++
++	gpiod_set_value_cansleep(rs->enable, 0);
++	gpiod_set_value_cansleep(rs->reset, 0);
++}
++
++static int rsinput_resume(struct device *dev)
++{
++	return rsinput_start(dev_get_drvdata(dev));
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(rsinput_pm_ops, NULL, rsinput_resume);
++
++static const struct of_device_id rsinput_of_match[] = {
++	{ .compatible = "gamepad,rsinput" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, rsinput_of_match);
++
++static struct serdev_device_driver rsinput_driver = {
++	.probe = rsinput_probe,
++	.remove = rsinput_remove,
++	.driver = {
++		.name = "rsinput",
++		.of_match_table = rsinput_of_match,
++		.pm = pm_sleep_ptr(&rsinput_pm_ops),
++		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
++	},
++};
++module_serdev_device_driver(rsinput_driver);
++
++MODULE_DESCRIPTION("Serial gamepad of the AYN and Retroid handhelds");
++MODULE_LICENSE("GPL");

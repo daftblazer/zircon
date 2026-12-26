@@ -1,0 +1,24 @@
+Subject: [PATCH] cube: load the Wayland library by its name
+
+The path of the build machine was built in; with more than one library in it the quotes broke as well.
+---
+--- a/cube/CMakeLists.txt	2026-12-25 10:13:08.617483056 -0600
++++ b/cube/CMakeLists.txt	2026-12-25 10:13:08.618610655 -0600
+@@ -314,7 +314,7 @@
+     target_compile_definitions(vkcube PRIVATE "XLIB_LIBRARY=\"${X11_LINK_LIBRARIES}\"")
+ endif()
+ if (WAYLAND_CLIENT_LINK_LIBRARIES)
+-    target_compile_definitions(vkcube PRIVATE "WAYLAND_LIBRARY=\"${WAYLAND_CLIENT_LINK_LIBRARIES}\"")
++    target_compile_definitions(vkcube PRIVATE "WAYLAND_LIBRARY=\"libwayland-client.so.0\"")
+ endif()
+ 
+ # ----------------------------------------------------------------------------
+@@ -367,7 +367,7 @@
+     target_compile_definitions(vkcubepp PUBLIC "XLIB_LIBRARY=\"${X11_LINK_LIBRARIES}\"")
+ endif()
+ if (WAYLAND_CLIENT_LINK_LIBRARIES)
+-    target_compile_definitions(vkcubepp PUBLIC "WAYLAND_LIBRARY=\"${WAYLAND_CLIENT_LINK_LIBRARIES}\"")
++    target_compile_definitions(vkcubepp PUBLIC "WAYLAND_LIBRARY=\"libwayland-client.so.0\"")
+ endif()
+ 
+ if(APPLE)

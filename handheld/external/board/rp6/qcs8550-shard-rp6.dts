@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Shard on the Retroid Pocket 6: mainline's device tree plus the panel, which mainline 7.4 leaves out.
+ * Panel wiring from ROCKNIX / ArmadaOS (qcs8550-retroidpocket-rp6.dts).
+ */
+#include "qcom/qcs8550-retroidpocket-rp6.dts"
+
+&mdss_dsi0 {
+	vdda-supply = <&vreg_l3e_1p2>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "vtdr6130,rp6";
+		reg = <0>;
+
+		pinctrl-0 = <&dsi_p_rst_active>, <&dsi_p_te_active>;
+		pinctrl-1 = <&dsi_p_rst_suspend>, <&dsi_p_te_suspend>;
+		pinctrl-names = "default", "sleep";
+
+		vddio-supply = <&vdd_disp_1v8>;
+		avdd-supply = <&vdd_disp_2v8>;
+		reset-gpios = <&tlmm 133 GPIO_ACTIVE_LOW>;
+		backlight = <&backlight>;
+		rotation = <270>;
+
+		port {
+			panel0_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	remote-endpoint = <&panel0_in>;
+	data-lanes = <0 1 2 3>;
+};
+
+&mdss_dsi0_phy {
+	vdds-supply = <&vreg_l1e_0p88>;
+	status = "okay";
+};
+
+/*
+ * The USB-C port as a USB 2 device, always: the link to the PC mustn't depend on the audio DSP's firmware, which reports the port's
+ * role and which way the plug sits.
+ */
+&usb_1 {
+	dr_mode = "peripheral";
+	/delete-property/ usb-role-switch;
+	maximum-speed = "high-speed";
+	phys = <&usb_1_hsphy>;
+	phy-names = "usb2-phy";
+	qcom,select-utmi-as-pipe-clk;
+};
+
+&{/reserved-memory} {
+	/* The kernel's log of a crash, read after the next start. In the middle of a large free block, where the loader puts nothing. */
+	ramoops@8a0000000 {
+		compatible = "ramoops";
+		reg = <0x8 0xa0000000 0x0 0x200000>;
+		no-map;
+		record-size = <0x20000>;
+		console-size = <0x100000>;
+	};
+};
+
+/*
+ * Mainline gives the processors temperature limits and nothing that keeps to them: the fan alone lets all cores at full speed
+ * reach 90 C. From 85 C on, each cluster lowers its own speed.
+ */
+&cpu3_top_alert0 { temperature = <85000>; };
+&cpu3_bottom_alert0 { temperature = <85000>; };
+&cpu4_top_alert0 { temperature = <85000>; };
+&cpu4_bottom_alert0 { temperature = <85000>; };
+&cpu5_top_alert0 { temperature = <85000>; };
+&cpu5_bottom_alert0 { temperature = <85000>; };
+&cpu6_top_alert0 { temperature = <85000>; };
+&cpu6_bottom_alert0 { temperature = <85000>; };
+&cpu7_top_alert0 { temperature = <85000>; };
+&cpu7_middle_alert0 { temperature = <85000>; };
+&cpu7_bottom_alert0 { temperature = <85000>; };
+&cpu0_alert0 { temperature = <85000>; };
+&cpu1_alert0 { temperature = <85000>; };
+&cpu2_alert0 { temperature = <85000>; };
+
+&{/thermal-zones} {
+	cpu3-top-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu3_top_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu3-bottom-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu3_bottom_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu4-top-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu4_top_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu4-bottom-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu4_bottom_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu5-top-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu5_top_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu5-bottom-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu5_bottom_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu6-top-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu6_top_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu6-bottom-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu6_bottom_alert0>;
+				cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu7-top-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu7_top_alert0>;
+				cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu7-middle-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu7_middle_alert0>;
+				cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu7-bottom-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu7_bottom_alert0>;
+				cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu0-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu0_alert0>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu1-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu1_alert0>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+	cpu2-thermal {
+		polling-delay-passive = <200>;
+		cooling-maps {
+			slower {
+				trip = <&cpu2_alert0>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+	};
+};
+
+/* Buttons, sticks and triggers; the D-pad sits on top on this one, which turns the left stick around. Wiring from ArmadaOS. */
+&uart15 {
+	status = "okay";
+
+	gamepad {
+		compatible = "gamepad,rsinput";
+		gamepad-name = "Retroid Pocket 6 Gamepad";
+		gamepad-bus = <0x0003>;
+		gamepad-vid = <0x2020>;
+		gamepad-pid = <0x3001>;
+		gamepad-rev = <0x0001>;
+		axis-range = <1024>;
+		invert-x;
+		invert-y;
+		vdd-supply = <&vdd_mcu_3v3>;
+		enable-gpios = <&tlmm 12 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&mcu_en_active>;
+		pinctrl-names = "default";
+	};
+};
+
+&{/gpio-keys} {
+	pinctrl-0 = <&volume_up_n>, <&paddle_keys_default>;
+
+	key-paddle-left {
+		label = "Rear button, left";
+		debounce-interval = <15>;
+		gpios = <&tlmm 57 GPIO_ACTIVE_LOW>;
+		linux,code = <BTN_Z>;
+	};
+
+	key-paddle-right {
+		label = "Rear button, right";
+		debounce-interval = <15>;
+		gpios = <&tlmm 58 GPIO_ACTIVE_LOW>;
+		linux,code = <BTN_C>;
+	};
+};
+
+&tlmm {
+	paddle_keys_default: paddle-keys-default-state {
+		pins = "gpio57", "gpio58";
+		function = "gpio";
+		bias-pull-up;
+	};
+};
+
+/* The sound card waits for all its parts, and the USB-C display isn't one yet. */
+/ {
+	sound {
+		/delete-node/ dp0-dai-link;
+	};
+};
+
+/*
+ * The speaker amplifiers sit on the pins of the low power block's fourth I2S port, which runs on the "senary" clock (as in ArmadaOS).
+ * With the primary one, as in mainline, they get no bit clock and don't start.
+ */
+&q6apmbedai {
+	dai@16 {
+		clocks = <&q6prmcc LPASS_CLK_ID_SEN_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
+		clock-names = "bclk";
+	};
+};
+
+/* The clock's offset lies in a memory cell that this chip's driver can't read, and then there is no clock at all. Without it the
+ * chip's own count is there; shard-init keeps the offset. */
+&pmk8550_rtc {
+	/delete-property/ nvmem-cells;
+	/delete-property/ nvmem-cell-names;
+};
+
+/* Not used yet; each one needs firmware or a driver that comes in a later stage. */
+&iris { status = "disabled"; };
+&mdss_dp0 { status = "disabled"; };
+&mdss_dsi1_phy { status = "disabled"; };
+&pcie0 { status = "disabled"; };
+&pcie0_phy { status = "disabled"; };
+&remoteproc_cdsp { status = "disabled"; };
+&uart7 { status = "disabled"; };
+&uart14 { status = "disabled"; };

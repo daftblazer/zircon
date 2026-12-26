@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Puts a game on the card of a running Shard, over USB: tools/rp6-game CARD_IMAGE
+
+CARD_IMAGE comes from tools/card-image; its partition shard-game is copied, and an empty shard-saves if the card has none.
+The card's other partitions and its saves stay. The data goes first and is read back, the partition table last: broken off, the
+next call goes on where it stopped (a game that was there before is gone then; everything else is as before). Afterwards restart Shard; it finds the game then.
+SHARD_DISK (default /dev/mmcblk0, the card) is for tests.
+"""
+import sys
+sys.dont_write_bytecode = True
+import hashlib, importlib.machinery, importlib.util, io, json, os, re, subprocess, sys, tempfile, time
+
+here = os.path.dirname(os.path.realpath(__file__))
+loader = importlib.machinery.SourceFileLoader("rp6", os.path.join(here, "rp6"))
+argv = sys.argv
+rp6 = importlib.util.module_from_spec(importlib.util.spec_from_loader("rp6", loader))
+loader.exec_module(rp6)
+
+MB = 1 << 20
+CHUNK = 32 * MB
+CHECK = 1024  # MB read back per request: Shard switches off when it hears nothing for ten minutes
+DISK = os.environ.get("SHARD_DISK", "/dev/mmcblk0")
+
+
+def table(path):
+    text = subprocess.run(["sfdisk", "-d", path], check=True, capture_output=True, text=True).stdout
+    parts = {}
+    for l in text.splitlines():
+        if m := re.search(r"start= *(\d+), size= *(\d+), type=([^,]+), uuid=([^,]+), name=\"([^\"]*)\"", l):
+            parts[m[5]] = dict(start=int(m[1]), size=int(m[2]), type=m[3], uuid=m[4])
+    return re.search(r"label-id: (\S+)", text)[1], parts
+
+
+def main(image):
+    link = rp6.Link()
+
+    def sh(script, seconds=120):
+        out = io.BytesIO()
+        if code := link.run(script, seconds, out):
+            sys.exit(f"on the device: exit {code}: {out.getvalue().decode(errors='replace')}")
+        return out.getvalue()
+
+    sectors = int(sh(f'if [ -b {DISK} ]; then cat /sys/class/block/{os.path.basename(DISK)}/size; else echo $(($(stat -c %s {DISK})/512)); fi'))
+    with tempfile.TemporaryDirectory() as tmp:
+        disk = os.path.join(tmp, "disk")
+        with open(disk, "wb") as f:
+            f.write(sh(f"dd if={DISK} bs=512 count=34 2>/dev/null"))
+            f.truncate(sectors * 512)
+        label, card = table(disk)
+        _, new = table(image)
+        if not {"shard-boot", "shard-log"} <= card.keys():
+            sys.exit(f"not Shard's card: it has {sorted(card)}")
+        others = [p for n, p in card.items() if n != "shard-game"]
+        todo = ["shard-game"] + ([] if "shard-saves" in card else ["shard-saves"])
+        want = {n: p for n, p in card.items() if n != "shard-game"}
+        at = (max(p["start"] + p["size"] for p in others) + 2047) // 2048 * 2048
+        for n in reversed(todo):  # the saves before the game, so the game can have the rest of the card
+            size = new[n]["size"]
+            want[n] = dict(new[n], start=at, size=size)
+            at += (size + 2047) // 2048 * 2048
+        last = (sectors - 2048) // 2048 * 2048
+        if at > last:
+            sys.exit(f"too big: {at // 2048} MB needed, the card has {last // 2048}")
+        want["shard-game"]["size"] = last - want["shard-game"]["start"]
+
+        for n in todo:
+            copy(link, sh, image, n, new[n], want[n]["start"] // 2048)
+
+        script = f"label: gpt\nlabel-id: {label}\nlast-lba: {sectors - 34}\n" + "".join(
+            f"start={p['start']}, size={p['size']}, type={p['type']}, uuid={p['uuid']}, name=\"{n}\"\n" for n, p in want.items())
+        with open(disk, "wb") as f:
+            f.truncate(sectors * 512)
+        subprocess.run(["sfdisk", "-q", disk], input=script, text=True, check=True)
+        with open(disk, "rb") as f:
+            head = f.read(34 * 512)
+            f.seek((sectors - 33) * 512)
+            tail = f.read()
+        # The copy at the end first: until the front one is written, the old table counts.
+        for name, data, seek in (("tail", tail, sectors - 33), ("head", head, 0)):
+            link.put(data, 0o600, f"/tmp/gpt-{name}")
+            sh(f"dd if=/tmp/gpt-{name} of={DISK} bs=512 seek={seek} conv=notrunc 2>/dev/null && sync && "
+               f"dd if={DISK} bs=512 skip={seek} count={len(data) // 512} 2>/dev/null | cmp - /tmp/gpt-{name}")
+    print("on the card: " + ", ".join(f"{n} {p['size'] // 2048} MB" for n, p in want.items()))
+
+
+def copy(link, sh, image, name, part, to_mb):
+    size = part["size"] * 512
+    state_file = f"{image}.{name}.json"
+    stamp = [size, os.stat(image).st_mtime_ns, to_mb]
+    try:
+        state = json.load(open(state_file))
+        done = state["done"] if state["stamp"] == stamp else 0
+    except (OSError, ValueError, KeyError):
+        done = 0
+    began, first = time.time(), done
+    with open(image, "rb") as f:
+        while done < size:
+            f.seek(part["start"] * 512 + done)
+            data = f.read(min(CHUNK, size - done))
+            seek = to_mb + done // MB
+            if data.count(0) == len(data):
+                sh(f"dd if=/dev/zero of={DISK} bs=1M seek={seek} count={len(data) // MB} conv=notrunc 2>&1")
+            else:
+                link.put(data, 0o600, "/tmp/piece")
+                # Into the kernel's buffer: the card is written while the next piece is on its way.
+                sh(f"dd if=/tmp/piece of={DISK} bs=1M seek={seek} conv=notrunc 2>&1")
+            done += len(data)
+            if done % (32 * CHUNK) == 0 or done == size:
+                sh("sync", 500)
+                json.dump({"stamp": stamp, "done": done}, open(state_file, "w"))
+                rate = (done - first) / MB / (time.time() - began)
+                print(f"{name}: {done // MB} of {size // MB} MB, {rate:.0f} MB/s", flush=True)
+        sh("echo 3 > /proc/sys/vm/drop_caches 2>/dev/null; rm -f /tmp/piece")
+        for mb in range(0, size // MB, CHECK):
+            count = min(CHECK, size // MB - mb)
+            there = sh(f"dd if={DISK} bs=1M skip={to_mb + mb} count={count} 2>/dev/null | sha256sum", 500).split()[0].decode()
+            here_sum = hashlib.sha256()
+            f.seek(part["start"] * 512 + mb * MB)
+            for _ in range(count):
+                here_sum.update(f.read(MB))
+            if there != here_sum.hexdigest():
+                os.remove(state_file)
+                sys.exit(f"{name}: what the card gives back at {mb} MB is not what was sent; the card is as before")
+    os.remove(state_file)
+    print(f"{name}: read back, the same", flush=True)
+
+
+if len(argv) != 2:
+    sys.exit(__doc__)
+try:
+    main(argv[1])
+except rp6.Gone as e:
+    sys.exit(f"rp6-game: {e}")

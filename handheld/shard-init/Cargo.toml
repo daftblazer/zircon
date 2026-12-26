@@ -1,0 +1,14 @@
+[package]
+name = "shard-init"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+drm = "0.15.0"
+font8x8 = "0.3.1"
+libc = "0.2.191"
+
+[profile.release]
+panic = "abort"
+strip = true

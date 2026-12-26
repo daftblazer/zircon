@@ -1,0 +1,5 @@
+config BR2_PACKAGE_LUAJIT_STATIC
+	bool "luajit-static"
+	help
+	  LuaJIT as a static library for gamescope alone. Buildroot's own
+	  luajit can't be in one system with lua, which WirePlumber needs.

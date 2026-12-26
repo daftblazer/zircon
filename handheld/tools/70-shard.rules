@@ -1,0 +1,4 @@
+# Shard's USB link (shard-init/src/link.rs) as /dev/shard, and the loader's fastboot, for the logged-in user.
+# Numbered below 73: the uaccess tag only works before 73-seat-late.rules.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1d6b", ATTRS{idProduct}=="0104", ATTRS{serial}=="shard", TAG+="uaccess", SYMLINK+="shard", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{ID_USB_INTERFACES}=="*:ff4203:*", TAG+="uaccess"

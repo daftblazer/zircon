@@ -1,0 +1,2 @@
+# The gamepad's extra button is BTN_BACK, a mouse button's code: udev takes the whole gamepad for a mouse, and SDL then skips it.
+SUBSYSTEM=="input", ATTRS{name}=="Retroid Pocket 6 Gamepad", ENV{ID_INPUT_MOUSE}="", ENV{ID_INPUT_JOYSTICK}="1"

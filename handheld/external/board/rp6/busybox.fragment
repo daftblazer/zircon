@@ -1,0 +1,2 @@
+# The USB link runs every command under timeout.
+CONFIG_TIMEOUT=y

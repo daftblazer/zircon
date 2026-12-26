@@ -1,0 +1,17 @@
+#!/bin/sh
+# Starts a Shard build on the RP6 from memory: tools/rp6-boot BOOT_IMG
+# From a running Shard or the loader's menu. Uses only "fastboot boot": nothing is written to the device's storage.
+set -eu
+here=$(dirname "$0"); img=$1
+ready() { [ -n "$(fastboot devices 2>/dev/null)" ]; }
+ready || "$here/rp6" reboot bootloader > /dev/null
+n=0; until ready; do n=$((n+1)); [ $n -lt 60 ] || { echo "rp6-boot: no fastboot after 60 s" >&2; exit 1; }; sleep 1; done
+# The loader's fastboot sometimes misreads a command the first time (it then refuses it, or waits for more than the image has) and
+# takes it when it is repeated.
+sleep 1; n=0
+until out=$(timeout 15 fastboot boot "$img" 2>&1); echo "$out" | grep -q '^Finished'; do
+	n=$((n+1)); [ $n -lt 5 ] || { echo "$out" >&2; echo "rp6-boot: the image didn't start" >&2; exit 1; }
+	case $out in *remote:*) ;; *) ready && "$here/fastboot-unstick" ;; esac
+	sleep 1
+done
+"$here/rp6" wait 40

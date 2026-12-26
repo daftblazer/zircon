@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""rp6: talks to a running Shard over the USB cable (shard-init/src/link.rs has the protocol).
+
+  rp6 wait [SECONDS]            until Shard answers (default 60)
+  rp6 run [-t SECONDS] COMMAND  runs it in the device's shell; exits with its code
+  rp6 put FILE PATH             copies a file there (its mode too)
+  rp6 get PATH FILE             copies a file here
+  rp6 kexec IMAGE INITRD [CMDLINE]  starts another kernel without the loader (same device tree);
+                                     the graphics chip doesn't start after it
+  rp6 guard IMAGE INITRD CMDLINE     has it start if the running one crashes
+  rp6 reboot [bootloader] | off | stall
+  rp6 screen off | on            Shard's picture leaves the screen to another program | comes back
+  rp6 sleep [SECONDS]            sleeps, so many seconds at most
+  rp6 game on | off              starts the card's game | ends it, Shard's picture comes back
+Port: /dev/shard (tools/70-shard.rules), or SHARD_PORT.
+"""
+import gzip, os, select, sys, termios, time, tty
+
+PORT = os.environ.get("SHARD_PORT", "/dev/shard")
+
+
+class Gone(Exception):
+    pass
+
+
+def zone():
+    """The PC's time zone as a rule: the last line of its zone file."""
+    try:
+        with open("/etc/localtime", "rb") as f:
+            return f.read().rstrip(b"\n").rsplit(b"\n", 1)[-1].decode("ascii")
+    except (OSError, ValueError):
+        return ""
+
+
+class Link:
+    def __init__(self):
+        try:
+            self.fd = os.open(PORT, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+            tty.setraw(self.fd)
+            termios.tcflush(self.fd, termios.TCIOFLUSH)
+        except (OSError, termios.error) as e:
+            raise Gone(f"{PORT}: {e}")
+        self.buf = b""
+        word = f"hello {os.getpid()}-{time.monotonic_ns()}"
+        self.send(b"\n" + word.encode() + b"\n")
+        end = time.time() + 7
+        while self.line(end) != word:
+            pass
+        # The device can't know the time by itself. An older Shard answers that it doesn't understand.
+        self.send(f"time {int(time.time())} {zone()}\n".encode())
+        self.line(time.time() + 7)
+
+    def send(self, data):
+        view, end = memoryview(data), time.time() + 20
+        while view:
+            if not select.select([], [self.fd], [], 1)[1]:
+                if time.time() > end:
+                    raise Gone("the device takes no data")
+                continue
+            try:
+                view = view[os.write(self.fd, view[:65536]):]
+            except BlockingIOError:
+                continue
+            except OSError as e:
+                raise Gone(str(e))
+            end = time.time() + 20
+
+    def fill(self, end):
+        left = end - time.time()
+        if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+            raise Gone("no answer")
+        try:
+            b = os.read(self.fd, 65536)
+        except OSError as e:
+            raise Gone(str(e))
+        if not b:
+            raise Gone("the device is gone")
+        self.buf += b
+
+    def line(self, end):
+        while b"\n" not in self.buf:
+            self.fill(end)
+        l, self.buf = self.buf.split(b"\n", 1)
+        return l.decode(errors="replace").strip()
+
+    def take(self, n, end):
+        while len(self.buf) < n:
+            self.fill(end)
+        b, self.buf = self.buf[:n], self.buf[n:]
+        return b
+
+    def ask(self, line, data=b"", wait=30):
+        self.send(line.encode() + b"\n" + data)
+        a = self.line(time.time() + wait)
+        if a.startswith("error"):
+            sys.exit(f"rp6: {a}")
+        return a
+
+    def run(self, script, seconds, out):
+        script = script.encode()
+        self.send(f"run {seconds} {len(script)}\n".encode() + script)
+        end = time.time() + seconds + 10
+        while True:
+            l = self.line(end)
+            word, _, n = l.partition(" ")
+            if word == "out":
+                out.write(self.take(int(n), end))
+                out.flush()
+            elif word == "exit":
+                return int(n)
+            else:
+                sys.exit(f"rp6: {l}")
+
+    def put(self, data, mode, path):
+        self.ask(f"put {mode:o} {len(data)} {path}", data, 60)
+
+
+def main(a):
+    if not a or a[0] in ("-h", "--help"):
+        sys.exit(__doc__)
+    cmd, a = a[0], a[1:]
+    if cmd == "wait":
+        end = time.time() + float(a[0] if a else 60)
+        while True:
+            try:
+                Link()
+                return print("Shard answers")
+            except Gone as e:
+                if time.time() > end:
+                    raise
+                time.sleep(0.5)
+    if cmd == "run":
+        seconds = 60
+        if a[0] == "-t":
+            seconds, a = int(a[1]), a[2:]
+        sys.exit(Link().run(" ".join(a), seconds, sys.stdout.buffer))
+    if cmd == "put":
+        with open(a[0], "rb") as f:
+            Link().put(f.read(), os.stat(a[0]).st_mode & 0o777, a[1])
+    elif cmd == "get":
+        part = a[1] + ".part"
+        with open(part, "wb") as f:
+            code = Link().run(f"cat '{a[0]}'", 600, f)
+        if code:
+            sys.stderr.write(open(part, errors="replace").read())
+            os.remove(part)
+            sys.exit(code)
+        os.replace(part, a[1])
+    elif cmd in ("kexec", "guard"):
+        l = Link()
+        image = open(a[0], "rb").read()
+        l.put(gzip.decompress(image) if image[:2] == b"\x1f\x8b" else image, 0o644, "/tmp/Image")
+        l.put(open(a[1], "rb").read(), 0o644, "/tmp/initrd")
+        if len(a) > 2:
+            l.put(a[2].encode(), 0o644, "/tmp/cmdline")
+        print(l.ask(cmd))
+    elif cmd in ("reboot", "off", "stall", "screen", "game", "sleep"):
+        print(Link().ask(" ".join([cmd] + a)))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Gone as e:
+        sys.exit(f"rp6: {e}")
