@@ -2177,7 +2177,8 @@ impl Console {
         }
     }
 
-    /// The core ended without being asked to: keep what it saved and go back to the insert screen.
+    /// The core ended without being asked to: keep what it saved and go back to the insert screen,
+    /// with the game on it when it is still in.
     async fn crashed(&mut self, status: String) {
         self.sync_game().await;
         let Some(mut g) = self.game.take() else {
@@ -2187,11 +2188,23 @@ impl Console {
         let noun = g.noun();
         let message = match g.reason() {
             Some(reason) => reason,
-            None => format!("The {noun} stopped unexpectedly ({status})"),
+            None => format!("The {noun} stopped unexpectedly"),
         };
-        self.send(Ui::Problem { message }).await;
+        self.send(Ui::Log {
+            message: format!("{message} ({status})"),
+        })
+        .await;
         drop(g);
         self.drain_waiting().await;
+        // Still in the drive: its screen again, so the player can start it once more. (Not when
+        // what waited has started another one meanwhile.)
+        if self.shown_disc().is_some() {
+            let screen = self.insert_screen();
+            self.send(screen).await;
+            self.send(Ui::Info { message }).await;
+        } else if self.game.is_none() && self.installing.is_none() {
+            self.send(Ui::Problem { message }).await;
+        }
     }
 
     async fn on_input(&mut self, i: Input) {
@@ -4257,6 +4270,40 @@ mod disc_tests {
             assert!(
                 matches!(next(&mut r).await, Ui::Settings { timezone, .. } if timezone == shown)
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_game_that_crashes_can_be_started_again() {
+        let mut r = start_state(false, "startup_disc = \"show\"\n", |dir| {
+            let script = "#!/bin/sh\nsleep 1\nkill -ABRT $$\n";
+            let manifest = format!("{HEAD}{LINUX}");
+            vec![game_disc(
+                &dir.join("disc"),
+                &manifest,
+                &[("run.sh", script)],
+            )]
+        });
+        assert!(matches!(next(&mut r).await, Ui::InsertScreen { .. }));
+        // Twice: the second start is the one a player makes after the crash.
+        for _ in 0..2 {
+            r._input.send(Input::PlayDisc).await.unwrap();
+            let mut shown = false;
+            loop {
+                let ui = tokio::time::timeout(Duration::from_secs(20), r.ui.recv());
+                match ui.await.expect("in time").expect("console running") {
+                    Ui::InsertScreen { disc, .. } => {
+                        assert_eq!(disc.expect("still in").title, "Test Game");
+                        shown = true;
+                    }
+                    Ui::Info { message } if message.contains("stopped unexpectedly") => {
+                        assert!(shown, "the message comes on the game's screen");
+                        break;
+                    }
+                    Ui::Problem { message } => panic!("the game is gone: {message}"),
+                    _ => {}
+                }
+            }
         }
     }
 
