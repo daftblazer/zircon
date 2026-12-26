@@ -1,6 +1,7 @@
 //! The panel through KMS: two buffers drawn by the CPU.
 
 use drm::buffer::{Buffer, DrmFourcc};
+use drm::Device as _;
 use drm::control::{Device as _, Mode, connector, crtc, dumbbuffer::DumbBuffer, framebuffer};
 use std::fs::{File, OpenOptions};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -24,6 +25,21 @@ pub struct Screen {
     crtc: crtc::Handle,
     mode: Mode,
     canvas: Canvas,
+}
+
+/// gamescope has the display hardware turn the game's picture and leaves that set when it ends. Our pictures are drawn turned, and
+/// the hardware refuses them then ("no space left on device").
+fn unturn(card: &Card) -> std::io::Result<()> {
+    const UPRIGHT: u64 = 1;
+    card.set_client_capability(drm::ClientCapability::UniversalPlanes, true)?;
+    for plane in card.plane_handles()? {
+        for (prop, value) in card.get_properties(plane)? {
+            if value != UPRIGHT && card.get_property(prop)?.name().to_bytes() == b"rotation" {
+                card.set_property(plane, prop, UPRIGHT)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Screen {
@@ -64,6 +80,9 @@ impl Screen {
             Ok((b, fb))
         };
         let bufs = [buf()?, buf()?];
+        if let Err(e) = unturn(&card) {
+            crate::say(&format!("the display's turn stays as it was: {e}"));
+        }
         crate::say(&format!("panel mode {:?} at {} Hz", mode.size(), mode.vrefresh()));
         Ok(Screen { conn: conn.handle(), card, bufs, next: 0, crtc, mode, canvas: Canvas::new() })
     }

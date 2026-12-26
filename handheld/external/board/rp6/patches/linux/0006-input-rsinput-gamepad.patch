@@ -61,7 +61,7 @@ index 0000000..05ee26d
 +
 +static const u8 rsinput_head[HEAD] = { 0xa5, 0xd3, 0x5a, 0x3d };
 +
-+/* In the order of the bits. By label, as xpad and everything that reads it do: BTN_NORTH is X there, not the upper one. */
++/* In the order of the bits. As an Xbox pad, by place: Y is the upper one. BTN_NORTH is X there. */
 +static const unsigned int rsinput_keys[] = {
 +	BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT,
 +	BTN_Y, BTN_X, BTN_B, BTN_A,
