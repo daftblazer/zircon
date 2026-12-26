@@ -116,7 +116,6 @@ impl Settings {
                     e.act,
                     "open-display"
                         | "open-sound"
-                        | "open-controls"
                         | "open-storage"
                         | "startup-disc"
                         | "internal-saves"

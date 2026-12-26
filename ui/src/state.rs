@@ -91,6 +91,17 @@ pub struct InputInfo {
     pub state: Option<Value>,
 }
 
+impl InputInfo {
+    /// Pads with Nintendo's letters are read by them: the running game's own choice, else the setting.
+    pub fn by_letter(&self) -> bool {
+        self.game
+            .as_ref()
+            .and_then(|_| self.layout.get("nintendo"))
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| jbool(&self.settings, "nintendo_layout"))
+    }
+}
+
 impl Default for InputInfo {
     fn default() -> Self {
         InputInfo {

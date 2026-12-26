@@ -423,8 +423,10 @@ pure functions, unit-tested), kept in `layouts.json` in the service's state fold
 (`/var/lib/zircon-input`, `StateDirectory=`; `ZIRCON_INPUT_STATE` for tests). It is on the
 console, never on a memory card (the card format has no place for them).
 
-- **Nintendo layout** (global, on by default, applies to pads SDL calls Nintendo: Pro, Joy-Con;
-  else the vendor id): A/B and X/Y swapped by position, so the button on the right confirms.
+- **Button layout**: Nintendo (the default) or Xbox, global, and a game may have its own. It applies to pads with Nintendo's letters
+  (those SDL calls Nintendo: Pro, Joy-Con; else the vendor id: Nintendo, Retroid's handhelds): by the letters, A at the right confirms
+  (A/B and X/Y swapped by position), or by the places of an Xbox pad. Zircon's own menus follow it too. On a handheld the running
+  game's is a row of the in-game menu.
 - **Per-game layout**, keyed by game id (`steam:413150`): any button to any other button or to
   nothing (`remap`; triggers and buttons convert both ways, analog triggers stay analog under their
   own role), stick **deadzones** (global, per stick, a game may override; inner, radial, the rest of

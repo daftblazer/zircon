@@ -66,6 +66,41 @@ pub enum PadCmd {
     Set(Button, bool),
 }
 
+/// Whether pads with Nintendo's letters are read by their letters (A at the right): the setting, or
+/// the running game's own.
+static BY_LETTER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn by_letter(on: bool) {
+    BY_LETTER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The button as the layout has it; SDL names buttons by place.
+fn laid_out(b: SDL_GamepadButton, nintendo_pad: bool, by_letter: bool) -> SDL_GamepadButton {
+    if !(nintendo_pad && by_letter) {
+        return b;
+    }
+    match b {
+        SDL_GAMEPAD_BUTTON_SOUTH => SDL_GAMEPAD_BUTTON_EAST,
+        SDL_GAMEPAD_BUTTON_EAST => SDL_GAMEPAD_BUTTON_SOUTH,
+        SDL_GAMEPAD_BUTTON_WEST => SDL_GAMEPAD_BUTTON_NORTH,
+        SDL_GAMEPAD_BUTTON_NORTH => SDL_GAMEPAD_BUTTON_WEST,
+        b => b,
+    }
+}
+
+/// Whether the pad an event came from has Nintendo's letters (as the input service tells it).
+fn nintendo_pad(id: SDL_JoystickID) -> bool {
+    // SAFETY: both take any id; an unknown one has no type and vendor 0.
+    let (kind, vendor) = unsafe { (SDL_GetGamepadTypeForID(id), SDL_GetGamepadVendorForID(id)) };
+    matches!(
+        kind,
+        SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
+            | SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT
+            | SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT
+            | SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR
+    ) || zircon_input::proto::PadKind::from_vendor(vendor) == zircon_input::proto::PadKind::Nintendo
+}
+
 const COMBO_HOLD: Duration = Duration::from_secs(1);
 const REPEAT_DELAY: Duration = Duration::from_millis(400);
 const REPEAT_EVERY: Duration = Duration::from_millis(110);
@@ -132,6 +167,8 @@ fn run(emit: impl Fn(&'static str), cmds: Receiver<PadCmd>, virtual_pad: bool) {
     };
 
     let mut held: HashMap<i32, Instant> = HashMap::new();
+    // What each held button was read as when it went down: the layout may change before it comes up.
+    let mut read_as: HashMap<i32, SDL_GamepadButton> = HashMap::new();
     let mut combo_sent = false;
     let mut repeat: Option<(&'static str, Instant)> = None;
     let mut stick: [Option<&'static str>; 2] = [None, None];
@@ -149,7 +186,13 @@ fn run(emit: impl Fn(&'static str), cmds: Receiver<PadCmd>, virtual_pad: bool) {
             if kind == SDL_EVENT_GAMEPAD_ADDED.0 {
                 unsafe { SDL_OpenGamepad(ev.gdevice.which) };
             } else if kind == SDL_EVENT_GAMEPAD_BUTTON_DOWN.0 {
-                let b = SDL_GamepadButton(unsafe { ev.gbutton.button } as i32);
+                let raw = SDL_GamepadButton(unsafe { ev.gbutton.button } as i32);
+                let b = laid_out(
+                    raw,
+                    nintendo_pad(unsafe { ev.gbutton.which }),
+                    BY_LETTER.load(std::sync::atomic::Ordering::Relaxed),
+                );
+                read_as.insert(raw.0, b);
                 held.insert(b.0, Instant::now());
                 if let Some(a) = action(b) {
                     if is_direction(a) {
@@ -158,7 +201,8 @@ fn run(emit: impl Fn(&'static str), cmds: Receiver<PadCmd>, virtual_pad: bool) {
                     emit(a);
                 }
             } else if kind == SDL_EVENT_GAMEPAD_BUTTON_UP.0 {
-                let b = SDL_GamepadButton(unsafe { ev.gbutton.button } as i32);
+                let raw = SDL_GamepadButton(unsafe { ev.gbutton.button } as i32);
+                let b = read_as.remove(&raw.0).unwrap_or(raw);
                 held.remove(&b.0);
                 if repeat.is_some_and(|(a, _)| Some(a) == action(b)) {
                     repeat = None;
@@ -214,5 +258,24 @@ fn run(emit: impl Fn(&'static str), cmds: Receiver<PadCmd>, virtual_pad: bool) {
             repeat = Some((a, Instant::now() + REPEAT_EVERY));
         }
         std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_nintendo_pad_is_read_by_its_letters() {
+        let (south, east) = (SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST);
+        let (west, north) = (SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH);
+        assert_eq!(action(laid_out(east, true, true)), Some("accept"));
+        assert_eq!(action(laid_out(south, true, true)), Some("back"));
+        assert_eq!(action(laid_out(north, true, true)), Some("x"));
+        assert_eq!(action(laid_out(west, true, true)), Some("y"));
+        for (pad, on) in [(true, false), (false, true)] {
+            assert!(laid_out(south, pad, on) == south);
+            assert!(laid_out(north, pad, on) == north);
+        }
     }
 }

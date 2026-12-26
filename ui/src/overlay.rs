@@ -36,6 +36,8 @@ pub struct Facts<'a> {
     pub video: bool,
     /// How many pads are connected (the Controllers row says).
     pub pads: usize,
+    /// A pad with Nintendo's letters is read by them in this game.
+    pub nintendo: bool,
     /// A handheld's battery, volume and brightness.
     pub handheld: Option<crate::handheld::State>,
 }
@@ -67,6 +69,8 @@ pub enum Effect {
     /// The full screens take over for Controllers: the game is paused while they are up.
     Controls,
     Saves,
+    /// The other button layout (Nintendo, Xbox) for the running game.
+    Buttons,
     /// A handheld's volume or brightness, so many steps up or down.
     Handheld {
         what: &'static str,
@@ -215,6 +219,16 @@ impl Dock {
                 Self::entry("brightness", "Brightness", percent(h.brightness), ""),
             );
             list.insert(0, Self::entry("sound", "Volume", percent(h.volume), ""));
+            list.push(Self::entry(
+                "controls",
+                "Buttons",
+                if f.nintendo { "Nintendo" } else { "Xbox" }.into(),
+                if f.input_up {
+                    ""
+                } else {
+                    "The controller service isn't running"
+                },
+            ));
         }
         if !f.video {
             list.push(Self::entry("saves", "Saves", String::new(), ""));
@@ -325,6 +339,15 @@ impl Dock {
                 };
                 return vec![Effect::Handheld { what, by }];
             }
+            "left" | "right" | "accept"
+                if f.handheld.is_some() && items[self.index].id == "controls" =>
+            {
+                return if f.input_up {
+                    vec![Effect::Buttons]
+                } else {
+                    Vec::new()
+                };
+            }
             "accept" => return self.activate(&items[self.index], f),
             _ => {}
         }
@@ -406,8 +429,8 @@ impl Dock {
             let items = self.items(f);
             let label = items.get(self.index).map_or("", |r| r.label.as_str());
             format!(
-                "list#{}:{label}:{:?}:{}:{:?}",
-                self.index, self.settings, f.mouse, f.handheld
+                "list#{}:{label}:{:?}:{}:{:?}:{}",
+                self.index, self.settings, f.mouse, f.handheld, f.nintendo
             )
         }
     }
@@ -1007,7 +1030,15 @@ mod tests {
         let ids: Vec<_> = d.items(&f).iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
-            ["sound", "brightness", "display", "perf", "saves", "quit"]
+            [
+                "sound",
+                "brightness",
+                "display",
+                "perf",
+                "controls",
+                "saves",
+                "quit"
+            ]
         );
         let now = Instant::now();
         let step = |what, by| vec![Effect::Handheld { what, by }];
@@ -1019,6 +1050,9 @@ mod tests {
         assert_eq!(d.nav("left", &f, now), step("brightness", -1));
         d.nav("down", &f, now);
         assert!(d.nav("left", &f, now).is_empty());
+        d.nav("down", &f, now);
+        d.nav("down", &f, now);
+        assert_eq!(d.nav("accept", &f, now), vec![Effect::Buttons]);
         assert!(d.open);
     }
 

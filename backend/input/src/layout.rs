@@ -152,6 +152,9 @@ pub struct GameLayout {
     pub remap: BTreeMap<Control, Option<Control>>,
     /// The game reads the real pads itself (DualSense triggers, gyro): no virtual pad, no hiding.
     pub passthrough: bool,
+    /// Replaces the global Nintendo layout for this game.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nintendo: Option<bool>,
     /// Deadzones that replace the global ones for this game.
     pub deadzone_left: Option<f32>,
     pub deadzone_right: Option<f32>,
@@ -188,7 +191,9 @@ impl Layouts {
     pub fn effective(&self, game: Option<&str>) -> Effective {
         let layout = game.and_then(|g| self.games.get(g));
         Effective {
-            nintendo: self.global.nintendo_layout,
+            nintendo: layout
+                .and_then(|l| l.nintendo)
+                .unwrap_or(self.global.nintendo_layout),
             remap: layout.map(|l| l.remap.clone()).unwrap_or_default(),
             deadzone_left: layout
                 .and_then(|l| l.deadzone_left)
@@ -291,6 +296,23 @@ mod tests {
             remap: remap.iter().copied().collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_game_may_have_its_own_button_layout() {
+        let mut l = Layouts::default();
+        let own = |nintendo| GameLayout {
+            nintendo,
+            ..GameLayout::default()
+        };
+        l.games.insert("xbox".into(), own(Some(false)));
+        l.games.insert("same".into(), own(None));
+        assert!(l.effective(None).nintendo && l.effective(Some("same")).nintendo);
+        assert!(!l.effective(Some("xbox")).nintendo);
+        l.global.nintendo_layout = false;
+        l.games.insert("nintendo".into(), own(Some(true)));
+        assert!(!l.effective(Some("same")).nintendo);
+        assert!(l.effective(Some("nintendo")).nintendo);
     }
 
     #[test]

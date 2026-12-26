@@ -963,6 +963,7 @@ impl App {
             mouse: self.mouse_on,
             video: self.ctx.video,
             pads: self.ctx.pad_count(),
+            nintendo: self.ctx.input.by_letter(),
             handheld: crate::handheld::now(),
         }
     }
@@ -1068,6 +1069,7 @@ impl App {
                     self.handle.act("menu", "");
                     tasks.push(self.act("open-saves", ""));
                 }
+                Effect::Buttons => tasks.push(self.input_act("input-buttons", "")),
                 Effect::Handheld { what, by } => crate::handheld::ask(what, by),
                 Effect::Reset => tasks.push(self.act("reset", "")),
                 Effect::Quit => tasks.push(self.act("quit", "")),
@@ -1707,6 +1709,7 @@ impl App {
                         mouse: self.mouse_on,
                         video: self.ctx.video,
                         pads: self.ctx.pad_count(),
+                        nintendo: self.ctx.input.by_letter(),
                         handheld: crate::handheld::now(),
                     };
                     self.dock.nav(action, &f, now)
@@ -1839,6 +1842,7 @@ impl App {
         let game = s.game.clone();
         let up = s.up;
         self.apply_input_state(s);
+        crate::gamepad::by_letter(self.ctx.input.by_letter());
         if !up {
             self.mouse_on = false;
         }
@@ -1914,6 +1918,12 @@ impl App {
 
     /// The Controllers screens' changes (`input-*`): to the service, and what it now says.
     fn input_act(&mut self, name: &str, arg: &str) -> Task<Message> {
+        let sent = self.input_send(name, arg);
+        crate::gamepad::by_letter(self.ctx.input.by_letter());
+        sent
+    }
+
+    fn input_send(&mut self, name: &str, arg: &str) -> Task<Message> {
         // Counted like the console's actions (the walker tells a key that did something by it).
         crate::console::ACTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let parse = || serde_json::from_str::<Value>(arg).unwrap_or_default();
@@ -1940,6 +1950,25 @@ impl App {
                 let layout = parse();
                 self.ctx.input.layout = layout.clone();
                 if let Some(game) = self.ctx.input.game.clone() {
+                    return send(json!({"cmd": "set_layout", "game": game, "layout": layout}));
+                }
+            }
+            // The running game gets the other button layout; the global one isn't kept twice.
+            "input-buttons" => {
+                let on = !self.ctx.input.by_letter();
+                let global = jbool(&self.ctx.input.settings, "nintendo_layout");
+                if !self.ctx.input.layout.is_object() {
+                    self.ctx.input.layout = json!({});
+                }
+                if let Some(l) = self.ctx.input.layout.as_object_mut() {
+                    if on == global {
+                        l.remove("nintendo");
+                    } else {
+                        l.insert("nintendo".into(), json!(on));
+                    }
+                }
+                if let Some(game) = self.ctx.input.game.clone() {
+                    let layout = self.ctx.input.layout.clone();
                     return send(json!({"cmd": "set_layout", "game": game, "layout": layout}));
                 }
             }

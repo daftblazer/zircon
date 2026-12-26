@@ -53,6 +53,7 @@ enum Kind {
     Pad(usize),
     Note,
     Nintendo,
+    OwnNintendo,
     DeadzoneLeft,
     DeadzoneRight,
     Game,
@@ -139,6 +140,18 @@ fn layout_changed(layout: &Value) -> bool {
         .and_then(Value::as_object)
         .is_some_and(|r| !r.is_empty())
         || jbool(layout, "passthrough")
+        || layout.get("nintendo").is_some_and(Value::is_boolean)
+}
+
+fn layout_name(nintendo: bool) -> &'static str {
+    if nintendo { "Nintendo" } else { "Xbox" }
+}
+
+/// One thing of the running game's layout changed; the rest of it stays.
+fn set_own(c: &Ctx, key: &str, value: Value, out: &mut Acts) {
+    let mut layout = c.input.layout.as_object().cloned().unwrap_or_default();
+    layout.insert(key.to_string(), value);
+    act(out, "input-layout", &Value::Object(layout).to_string());
 }
 
 impl Controls {
@@ -171,12 +184,8 @@ impl Controls {
                 }
                 let up = input.up;
                 out.push((
-                    Row::new("Nintendo layout")
-                        .detail(stepping(if jbool(settings, "nintendo_layout") {
-                            "On"
-                        } else {
-                            "Off"
-                        }))
+                    Row::new("Button layout")
+                        .detail(stepping(layout_name(jbool(settings, "nintendo_layout"))))
                         .enabled(up),
                     Kind::Nintendo,
                 ));
@@ -228,6 +237,13 @@ impl Controls {
                         )
                     })
                     .collect();
+                out.insert(
+                    0,
+                    (
+                        Row::new("Button layout").detail(stepping(layout_name(input.by_letter()))),
+                        Kind::OwnNintendo,
+                    ),
+                );
                 out.push((
                     Row::new("Passthrough").detail(stepping(
                         if jbool(&input.layout, "passthrough") {
@@ -302,15 +318,12 @@ impl Controls {
         } else {
             remap.insert(id.to_string(), Value::String(next));
         }
-        let arg = json!({"remap": remap, "passthrough": jbool(layout, "passthrough")});
-        act(out, "input-layout", &arg.to_string());
+        set_own(c, "remap", Value::Object(remap), out);
     }
 
     fn toggle_passthrough(c: &Ctx, out: &mut Acts) {
-        let layout = &c.input.layout;
-        let remap = layout.get("remap").cloned().unwrap_or(json!({}));
-        let arg = json!({"remap": remap, "passthrough": !jbool(layout, "passthrough")});
-        act(out, "input-layout", &arg.to_string());
+        let on = !jbool(&c.input.layout, "passthrough");
+        set_own(c, "passthrough", json!(on), out);
     }
 
     fn choose(&mut self, c: &Ctx, kind: Kind, out: &mut Acts) {
@@ -320,6 +333,7 @@ impl Controls {
                 self.go(c, Page::Pad, out);
             }
             Kind::Nintendo => Self::toggle_nintendo(c, out),
+            Kind::OwnNintendo => act(out, "input-buttons", ""),
             Kind::DeadzoneLeft => Self::step_deadzone(c, "deadzone_left", 1.0, out),
             Kind::DeadzoneRight => Self::step_deadzone(c, "deadzone_right", 1.0, out),
             Kind::Game => self.go(c, Page::Game, out),
@@ -362,6 +376,7 @@ impl Controls {
             let dir = if action == "left" { -1 } else { 1 };
             match kind {
                 Some(Kind::Nintendo) => Self::toggle_nintendo(c, out),
+                Some(Kind::OwnNintendo) => act(out, "input-buttons", ""),
                 Some(Kind::DeadzoneLeft) => {
                     Self::step_deadzone(c, "deadzone_left", dir as f32, out)
                 }
@@ -412,7 +427,10 @@ impl Controls {
         match kind {
             Some(Kind::Pad(_)) => "Choose a controller to test it or change its player number.",
             Some(Kind::Nintendo) => {
-                "Nintendo controllers confirm with the button on the right, as on a Switch (A and B, X and Y trade places)."
+                "Nintendo: the letters on the buttons count, A is on the right. Xbox: their places count, A is at the bottom. Only for controllers with Nintendo's letters."
+            }
+            Some(Kind::OwnNintendo) => {
+                "For this game only. Nintendo: the letters on the buttons count. Xbox: their places count, A is at the bottom."
             }
             Some(Kind::DeadzoneLeft | Kind::DeadzoneRight) => {
                 "How far the stick must move before the game feels it. Raise it if the pointer or camera drifts."

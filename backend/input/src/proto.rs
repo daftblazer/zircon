@@ -36,6 +36,8 @@ impl PadKind {
             0x045e => PadKind::Xbox,
             0x054c => PadKind::PlayStation,
             0x057e => PadKind::Nintendo,
+            // Retroid's own pads carry Nintendo's letters: A at the right, X on top.
+            0x2020 => PadKind::Nintendo,
             _ => PadKind::Other,
         }
     }

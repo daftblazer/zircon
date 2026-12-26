@@ -1335,7 +1335,7 @@ impl Rules {
                 // The dock's list has no use for X, Y and Start (Left and Right are quiet everywhere);
                 // the Display page none for X, Y and Start.
                 q(
-                    r"^playing#[0-9]+:(Display|Performance|Controllers|Mouse mode|Saves|Reset game|Quit game)@.*\|key (X|Y|Tab)$",
+                    r"^playing#[0-9]+:(Display|Performance|Controllers|Buttons|Mouse mode|Saves|Reset game|Quit game)@.*\|key (X|Y|Tab)$",
                 ),
                 q(r"^playing#[0-9]+:(Frame rate|Scaling|Sharpness)@.*\|key (X|Y|Tab)$"),
                 // A greyed tile (no gamescope here) answers A with its reason, nothing more.
