@@ -16,3 +16,8 @@ done
 for f in zircon-ui zircon-input; do
 	[ -z "$ZIRCON_UI_DIR" ] || install -Dm755 "$ZIRCON_UI_DIR/$f" "$1/usr/bin/$f"
 done
+# Programs that play through ALSA come out at PipeWire.
+mkdir -p "$1/etc/alsa/conf.d"
+for f in 50-pipewire 99-pipewire-default; do
+	ln -sfn "/usr/share/alsa/alsa.conf.d/$f.conf" "$1/etc/alsa/conf.d/$f.conf"
+done
