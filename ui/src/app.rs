@@ -598,7 +598,7 @@ impl App {
                 // For tests (tests/perf-test.sh): what the overlay would show, one line each.
                 if std::env::var_os("ZIRCON_PERF_LOG").is_some() {
                     console::log(&format!(
-                        "perf: fps {:?} low1 {:?} ms {:?} cpu {:?} temp {:?} threads {} gpu {:?} temp {:?} vram {:?} mem {:?} output {:?} render {:?}",
+                        "perf: fps {:?} low1 {:?} ms {:?} cpu {:?} temp {:?} threads {} gpu {:?} temp {:?} vram {:?} mem {:?} output {:?} render {:?} game mem {:?} vram {:?}",
                         r.fps,
                         r.low1,
                         r.frame_ms,
@@ -610,7 +610,9 @@ impl App {
                         r.vram,
                         r.mem,
                         r.output,
-                        r.render
+                        r.render,
+                        r.game_mem,
+                        r.game_vram,
                     ));
                 }
                 self.take_reading(*r);

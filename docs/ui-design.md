@@ -121,14 +121,21 @@ steps through them:
   type with the frame-time line, the picture line (render size, scaling, limit) under it, 1 % low
   and frame time; then CPU load and temperature with one thin vertical column per thread (a
   thread at 95 % or more is a solid accent column and is named under the columns; no
-  per-thread percentages); then GPU, video memory and memory, each with a thin meter.
+  per-thread percentages); then GPU with a thin meter; then memory and video memory, each with
+  what is in use and the total, under it "Game" and "System" apart (they add up to what is in
+  use), and a meter with the game's part in the accent and the system's in grey. With no game
+  running only the sum is shown.
 
 Stepping between levels is one bar changing shape (see Motion), never a cut.
 
 Where the numbers come from (`ui/src/perf.rs`, read off the UI thread about twice a second): the
 frame times from gamescope's own statistics queue (the one MangoHud's `mangoapp` reads; no
 MangoHud is installed), processor load per thread from `/proc/stat`, temperatures from hwmon,
-graphics load and video memory from the card's sysfs files, memory from `/proc/meminfo`. A
+graphics load and video memory from the card's sysfs files, memory from `/proc/meminfo`. The
+game's part (`ui/src/usage.rs`) is what the processes under the interface and gamescope's reaper
+hold, their graphics memory from the driver's `fdinfo`. On a handheld, where graphics use the
+system's memory, video memory is a part of memory (the game's memory includes it), and the
+graphics load comes from `fdinfo` too. A
 reading the machine does not offer is left out, not shown empty. `tests/perf-test.sh` checks
 them over a real game in headless gamescope.
 

@@ -42,6 +42,9 @@ pub struct Reading {
     pub vram: Option<(u64, u64)>,
     /// Memory in use and in all, bytes.
     pub mem: Option<(u64, u64)>,
+    /// The game's own share of the two; `None` when no game runs.
+    pub game_vram: Option<u64>,
+    pub game_mem: Option<u64>,
     /// The picture gamescope puts on the screen, and the one the game draws (when known).
     pub output: Option<(u32, u32)>,
     pub render: Option<(u32, u32)>,
@@ -74,6 +77,8 @@ impl Reading {
             gpu_temp: Some(68.0),
             vram: Some((5_100_000_000, 12_000_000_000)),
             mem: Some((6_200_000_000, 16_000_000_000)),
+            game_vram: Some(4_300_000_000),
+            game_mem: Some(4_000_000_000),
             output: Some((3840, 2160)),
             render: Some((2560, 1440)),
         }
@@ -324,10 +329,10 @@ fn read_num<T: std::str::FromStr>(path: impl AsRef<std::path::Path>) -> Option<T
 /// Where the readings come from on this machine, found once.
 #[derive(Debug, Default)]
 struct Sources {
-    cpu_temp: Option<std::path::PathBuf>,
+    cpu_temp: Vec<std::path::PathBuf>,
     /// The graphics card's device folder, when it keeps statistics (amdgpu).
     gpu: Option<std::path::PathBuf>,
-    gpu_temp: Option<std::path::PathBuf>,
+    gpu_temp: Vec<std::path::PathBuf>,
 }
 
 impl Sources {
@@ -339,8 +344,8 @@ impl Sources {
             .flatten()
         {
             let name = read(e.path().join("name")).unwrap_or_default();
-            if s.cpu_temp.is_none() && matches!(name.trim(), "k10temp" | "coretemp" | "zenpower") {
-                s.cpu_temp = Some(e.path().join("temp1_input"));
+            if s.cpu_temp.is_empty() && matches!(name.trim(), "k10temp" | "coretemp" | "zenpower") {
+                s.cpu_temp.push(e.path().join("temp1_input"));
             }
         }
         let mut cards: Vec<_> = std::fs::read_dir("/sys/class/drm")
@@ -364,7 +369,23 @@ impl Sources {
                 .flatten()
                 .flatten()
                 .map(|e| e.path().join("temp1_input"))
-                .find(|p| p.exists());
+                .find(|p| p.exists())
+                .into_iter()
+                .collect();
+        }
+        // A phone's chip has a sensor at every core instead; the hottest one counts.
+        for e in std::fs::read_dir("/sys/class/thermal")
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let kind = read(e.path().join("type")).unwrap_or_default();
+            let sensor = e.path().join("temp");
+            if kind.starts_with("gpuss") {
+                s.gpu_temp.push(sensor);
+            } else if kind.starts_with("cpu") && kind.trim().ends_with("-thermal") {
+                s.cpu_temp.push(sensor);
+            }
         }
         s
     }
@@ -374,6 +395,7 @@ impl Sources {
 pub struct Sampler {
     queue: Option<Queue>,
     sources: Sources,
+    looker: crate::usage::Looker,
     frames: Frames,
     stat: Vec<CpuTimes>,
     loads: Vec<f32>,
@@ -391,6 +413,7 @@ impl Sampler {
         Sampler {
             queue: Queue::open(),
             sources: Sources::find(),
+            looker: crate::usage::Looker::default(),
             frames: Frames::default(),
             stat: Vec::new(),
             loads: Vec::new(),
@@ -427,11 +450,11 @@ impl Sampler {
             .is_none_or(|t| now.saturating_duration_since(t) >= SYSTEM_EVERY)
         {
             self.last_system = Some(now);
-            self.read_system();
+            self.read_system(now);
         }
     }
 
-    fn read_system(&mut self) {
+    fn read_system(&mut self, now: Instant) {
         let stat = read("/proc/stat")
             .map(|t| parse_stat(&t))
             .unwrap_or_default();
@@ -439,9 +462,13 @@ impl Sampler {
             self.loads = loads(&self.stat, &stat);
         }
         self.stat = stat;
-        let milli = |p: &Option<std::path::PathBuf>| {
-            p.as_ref().and_then(read_num::<f32>).map(|v| v / 1000.0)
+        let milli = |p: &[std::path::PathBuf]| {
+            p.iter()
+                .filter_map(read_num::<f32>)
+                .reduce(f32::max)
+                .map(|v| v / 1000.0)
         };
+        let usage = self.looker.look(now);
         let s = &mut self.system;
         s.cpu = self.loads.first().copied();
         s.threads = self.loads.iter().skip(1).copied().collect();
@@ -451,7 +478,12 @@ impl Sampler {
             s.gpu = read_num::<f32>(d.join("gpu_busy_percent")).map(|v| v / 100.0);
             s.vram = read_num::<u64>(d.join("mem_info_vram_used"))
                 .zip(read_num::<u64>(d.join("mem_info_vram_total")));
+        } else {
+            s.gpu = usage.gpu;
+            s.vram = usage.shared_vram.zip(s.mem.map(|m| m.1));
         }
+        s.game_mem = usage.game_mem;
+        s.game_vram = usage.game_vram;
         s.gpu_temp = milli(&self.sources.gpu_temp);
     }
 

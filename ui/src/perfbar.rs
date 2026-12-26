@@ -23,6 +23,8 @@ pub struct Perf<'a> {
 
 /// The margin the bars keep from the screen's edge, in units (the dock's).
 const EDGE: f32 = 56.0;
+/// The width of the full bar's GPU part.
+const GPU_W: f32 = 100.0;
 
 /// A rectangle in units with its corner radius.
 type Shape = [f32; 5];
@@ -197,6 +199,11 @@ fn vline<'a>(cx: &Cx, x: f32, y: f32, h: f32) -> El<'a> {
 
 fn pct(v: f32) -> String {
     format!("{}%", (v * 100.0).round() as i32)
+}
+
+/// Tenths of a GB, rounded as [`gb`] shows them.
+fn tenths(bytes: u64) -> i64 {
+    (bytes as f64 / 1e8).round() as i64
 }
 
 fn gb(bytes: u64) -> String {
@@ -613,54 +620,86 @@ fn full_bar<'a>(cx: &Cx, p: &Perf) -> El<'a> {
         }
         x = gx + gw + 44.0;
     }
-    // GPU, video memory, memory, each with a thin meter.
-    let mut g: Vec<(&str, String, String, f32)> = Vec::new();
+    // GPU with a thin meter, then memory and video memory: all in use, and under it the game's
+    // part and the rest, which the meter shows too.
+    let end = e + w - 30.0;
     if let Some(v) = r.gpu {
-        let extra = r
-            .gpu_temp
-            .map_or(String::new(), |t| format!("{}\u{b0}", t.round() as i32));
-        g.push(("GPU", pct(v), extra, v));
-    }
-    if let Some((used, total)) = r.vram {
-        g.push((
-            "VRAM",
-            gb(used),
-            format!("of {} GB", (total as f64 / 1e9).round() as u64),
-            used as f32 / total.max(1) as f32,
-        ));
-    }
-    if let Some((used, total)) = r.mem {
-        g.push((
-            "MEM",
-            gb(used),
-            format!("of {} GB", (total as f64 / 1e9).round() as u64),
-            used as f32 / total.max(1) as f32,
-        ));
-    }
-    if !g.is_empty() {
-        let cw = (e + w - 30.0 - x) / g.len() as f32;
-        for (i, (nm, val, extra, frac)) in g.iter().enumerate() {
-            let cx0 = x + i as f32 * cw;
-            l.push(vline(cx, cx0 - 22.0, e + 24.0, 64.0));
-            l.push(name(cx, cx0, e + 42.0, 22.0, nm));
-            l.push(tx(u, cx0, e + 80.0, 30.0, val.clone(), text, Weight::Semi));
-            if !extra.is_empty() {
-                l.push(tx(
-                    u,
-                    cx0 + tw(val, 30.0) + 10.0,
-                    e + 80.0,
-                    22.0,
-                    extra.clone(),
-                    alpha_of(t.text, 0.65),
-                    Weight::Normal,
-                ));
-            }
-            let k = motion::key(&("perf-meter", i));
-            l.push(at(
-                cx0 * u,
-                (e + 94.0) * u,
-                meter_k(cx, k, (cw - 44.0) * u, 4.0 * u, *frac),
+        l.push(vline(cx, x - 22.0, e + 24.0, 64.0));
+        l.push(name(cx, x, e + 42.0, 22.0, "GPU"));
+        l.push(tx(u, x, e + 80.0, 30.0, pct(v), text, Weight::Semi));
+        if let Some(temp) = r.gpu_temp {
+            l.push(tx_end(
+                u,
+                x + GPU_W,
+                e + 42.0,
+                22.0,
+                &format!("{}\u{b0}", temp.round() as i32),
+                alpha_of(t.text, 0.65),
+                Weight::Normal,
             ));
+        }
+        let k = motion::key(&"perf-meter-gpu");
+        l.push(at(
+            x * u,
+            (e + 94.0) * u,
+            meter_k(cx, k, GPU_W * u, 4.0 * u, v),
+        ));
+        x += GPU_W + 44.0;
+    }
+    let mems: Vec<_> = [("MEM", r.mem, r.game_mem), ("VRAM", r.vram, r.game_vram)]
+        .into_iter()
+        .filter_map(|(n, m, game)| m.map(|m| (n, m, game)))
+        .collect();
+    let gap = 40.0;
+    let cw = (end - x + gap) / mems.len().max(1) as f32;
+    for (i, (nm, (used, total), game)) in mems.into_iter().enumerate() {
+        let (x0, mw) = (x + i as f32 * cw, cw - gap);
+        l.push(vline(cx, x0 - gap / 2.0, e + 24.0, 64.0));
+        l.push(name(cx, x0, e + 42.0, 22.0, nm));
+        let of = format!("of {} GB", (total as f64 / 1e9).round() as u64);
+        let dim = alpha_of(t.text, 0.65);
+        l.push(tx_end(u, x0 + mw, e + 42.0, 20.0, &of, dim, Weight::Normal));
+        let vx = x0 + mw - tw(&of, 20.0) - 8.0;
+        l.push(tx_end(u, vx, e + 42.0, 26.0, &gb(used), text, Weight::Semi));
+        let game = game.map(|g| g.min(used));
+        if let Some(g) = game {
+            let mine = format!("Game {}", gb(g));
+            l.push(tx(u, x0, e + 78.0, 20.0, mine, text, Weight::Semi));
+            // Of the rounded numbers, so that the two add up to what stands above them.
+            let rest = format!("System {:.1}", (tenths(used) - tenths(g)) as f32 / 10.0);
+            l.push(tx_end(
+                u,
+                x0 + mw,
+                e + 78.0,
+                20.0,
+                &rest,
+                dim,
+                Weight::Normal,
+            ));
+        }
+        let part = |what: &str, bytes: u64| {
+            let frac = (bytes as f32 / total.max(1) as f32).min(1.0);
+            let k = motion::key(&("perf-meter", nm, what));
+            motion::track(cx.win, k, frac, cx.now, motion::VALUE_MS, Ease::OutCubic)
+        };
+        let mut bar = |frac: f32, c: Color| {
+            l.push(at(
+                x0 * u,
+                (e + 94.0) * u,
+                rect((mw * frac).max(4.0) * u, 4.0 * u, 2.0 * u, c),
+            ));
+        };
+        bar(1.0, alpha_of(t.text, 0.12));
+        bar(
+            part("used", used),
+            if game.is_some() {
+                alpha_of(t.text, 0.5)
+            } else {
+                t.accent
+            },
+        );
+        if let Some(g) = game {
+            bar(part("game", g), t.accent);
         }
     }
     layers(l)

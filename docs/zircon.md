@@ -539,7 +539,8 @@ integration; with it the WSI layer's limiter turns on), so the session starts `g
 Performance overlay is the UI's own (`ui/src/perf.rs` reads, `ui/src/overlay.rs` draws): frame timing
 from gamescope's SysV message queue (key `ftok("mangoapp", 65)`, read without blocking off the UI
 thread; it needs no `--mangoapp`), CPU load per thread from /proc/stat, temperatures from hwmon,
-GPU load and video memory from the amdgpu files in /sys/class/drm, memory from /proc/meminfo; a
+GPU load and video memory from the amdgpu files in /sys/class/drm (other drivers: `fdinfo`), memory
+from /proc/meminfo, the game's part of both from its processes (`ui/src/usage.rs`); a
 reading the machine cannot give is not shown. The shell also sets `GAMESCOPE_BLUR_MODE` 1 (blur under
 the panes over a game), the radius and the fade (`ui/src/dock.rs`).
 

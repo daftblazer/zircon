@@ -19,6 +19,7 @@ mod script;
 mod setup;
 mod state;
 mod theme;
+mod usage;
 mod visuals;
 #[cfg(feature = "walk")]
 mod walk;
