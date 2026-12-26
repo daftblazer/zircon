@@ -1,17 +1,20 @@
-# Shard
+# Zircon on a handheld
 
-A small Linux for the Retroid Pocket 6 that powers on straight into one game. Early work: so far it is an SD card that
-shows a test picture, writes a log to the card and switches off. It has no driver for the internal storage.
+The system for the Retroid Pocket 6: a small Linux that powers on straight into the one game it holds, with Zircon's
+interface over it. The interface, launching, saves and the game SDK are the console's own code (`../ui`, `../backend`,
+`../novadisc`); this folder holds only what the device needs. Parts of it still carry the system's first name, Shard.
 
     git submodule update --init
-    make                      # output in build/, or SHARD_OUT=/absolute/path
-    tools/image-check.sh      # checks build/images/shard-sd.img
-
-The card starts from OpenABL's boot menu (Volume Down at power-on, *Boot entries*).
+    make toolchain            # output in build/, or SHARD_OUT=/absolute/path
+    make interface            # Zircon's interface for this device
+    make
+    tools/image-check.sh build
 
 - `external/`: Buildroot configuration, device tree, kernel options and patches
-- `shard-init/`: the startup program (Rust, PID 1)
+- `shard-init/`: the startup program (Rust, PID 1): screen, sound, buttons, power, sleep, the USB link
+- `tools/interface.sh`: builds the interface with Buildroot's compiler
 - `tools/kernel-config.sh`: remakes `linux.defconfig` from `linux.fragment`
-- `tools/dt-drivers.py`: enabled devices the kernel has no driver for
+- `tools/rp6*`: talk to the running device over USB, start a build from memory, back up, install
 
-Shard's own code is GPL-3.0-or-later; the kernel patches are GPL-2.0.
+The kernel changes nothing on the internal storage outside its own `zircon-*` partitions. Zircon's code is
+GPL-3.0-or-later; the kernel patches are GPL-2.0.

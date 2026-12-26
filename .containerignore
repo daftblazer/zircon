@@ -9,3 +9,4 @@ packaging/flatpak/*.flatpak
 packaging/image/output
 .claude
 novadisc/target
+handheld

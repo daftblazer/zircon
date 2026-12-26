@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["backend/saves", "backend/input", "backend/media", "backend/launch", "backend/install", "backend/console", "backend/cli", "backend/updates", "ui", "tools/zircon-repo"]
-exclude = ["novadisc"]
+exclude = ["novadisc", "handheld"]
 
 [workspace.package]
 edition = "2024"

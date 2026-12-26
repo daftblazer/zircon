@@ -1,0 +1,3 @@
+[submodule "handheld/buildroot"]
+	path = handheld/buildroot
+	url = https://gitlab.com/buildroot.org/buildroot.git
