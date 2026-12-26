@@ -115,8 +115,8 @@ steps through them:
 
 - **FPS:** a small pill in the top-left corner: the frame rate and "FPS".
 - **Normal:** one slim bar (64 u tall) centred at the top: frame rate, a small frame-time line,
-  CPU load and temperature, GPU load and temperature, memory, video memory, with hairline
-  dividers between them.
+  CPU load and temperature, GPU load and temperature, memory, video memory (each "1.9 / 8 GB":
+  in use and all), with hairline dividers between them.
 - **Full:** one bar across the top from margin to margin (112 u tall): the frame rate in large
   type with the frame-time line, the picture line (render size, scaling, limit) under it, 1 % low
   and frame time; then CPU load and temperature with one thin vertical column per thread (a

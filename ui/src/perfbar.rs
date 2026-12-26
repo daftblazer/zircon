@@ -374,18 +374,18 @@ fn cells(r: &Reading) -> Vec<Cell> {
                 .map_or(String::new(), |t| format!("{}\u{b0}", t.round() as i32)),
         });
     }
-    if let Some((used, _)) = r.mem {
+    if let Some((used, total)) = r.mem {
         v.push(Cell {
             name: "MEM",
             value: gb(used),
-            extra: "GB".into(),
+            extra: format!("/ {} GB", whole_gb(total)),
         });
     }
-    if let Some((used, _)) = r.vram {
+    if let Some((used, total)) = r.vram {
         v.push(Cell {
             name: "VRAM",
             value: gb(used),
-            extra: "GB".into(),
+            extra: format!("/ {} GB", whole_gb(total)),
         });
     }
     v
