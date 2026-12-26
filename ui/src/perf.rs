@@ -38,7 +38,7 @@ pub struct Reading {
     pub threads: Vec<f32>,
     pub gpu: Option<f32>,
     pub gpu_temp: Option<f32>,
-    /// Video memory in use and in all, bytes.
+    /// Video memory in use and in all, bytes; `None` where graphics use the system's memory.
     pub vram: Option<(u64, u64)>,
     /// Memory in use and in all, bytes.
     pub mem: Option<(u64, u64)>,
@@ -85,11 +85,13 @@ impl Reading {
         .on_this_machine()
     }
 
-    /// A handheld's chip has eight threads.
+    /// A handheld's chip has eight threads, and one memory for all.
     #[cfg(feature = "walk")]
     fn on_this_machine(mut self) -> Reading {
         if crate::handheld::dir().is_some() {
             self.threads.truncate(8);
+            (self.vram, self.game_vram) = (None, None);
+            (self.mem, self.game_mem) = (Some((1_900_000_000, 7_570_000_000)), Some(900_000_000));
         }
         self
     }
@@ -490,7 +492,6 @@ impl Sampler {
                 .zip(read_num::<u64>(d.join("mem_info_vram_total")));
         } else {
             s.gpu = usage.gpu;
-            s.vram = usage.shared_vram.zip(s.mem.map(|m| m.1));
         }
         s.game_mem = usage.game_mem;
         s.game_vram = usage.game_vram;

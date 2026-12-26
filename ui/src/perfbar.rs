@@ -208,6 +208,10 @@ fn tenths(bytes: u64) -> i64 {
     (bytes as f64 / 1e8).round() as i64
 }
 
+fn whole_gb(bytes: u64) -> u64 {
+    (bytes as f64 / 1e9).round() as u64
+}
+
 fn gb(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / 1e9)
 }
@@ -664,7 +668,13 @@ fn full_bar<'a>(cx: &Cx, p: &Perf) -> El<'a> {
         let at_col = |i: usize| x + MEM_NAME_W + col * (i as f32 + 1.0);
         let dim = alpha_of(t.text, 0.65);
         let split = mems.iter().any(|m| m.2.is_some());
-        l.push(tx(u, x, e + 34.0, 18.0, "GB", dim, Weight::Normal));
+        // One memory for all: its size stands here, and its row in the middle of the two.
+        let (unit, first) = match mems.as_slice() {
+            [(_, (_, total), _)] => (format!("of {} GB", whole_gb(*total)), 74.0),
+            _ => ("GB".to_string(), 64.0),
+        };
+        let one = mems.len() == 1;
+        l.push(tx(u, x, e + 34.0, 18.0, unit, dim, Weight::Normal));
         for (i, head) in ["Game", "System", "Total"].into_iter().enumerate() {
             if split || i == 2 {
                 l.push(tx_end(
@@ -679,7 +689,7 @@ fn full_bar<'a>(cx: &Cx, p: &Perf) -> El<'a> {
             }
         }
         for (row, (nm, (used, total), game)) in mems.into_iter().enumerate() {
-            let y = e + 64.0 + 30.0 * row as f32;
+            let y = e + first + 30.0 * row as f32;
             l.push(name(cx, x, y, 20.0, nm));
             if let Some(g) = game.map(|g| g.min(used)) {
                 l.push(tx_end(u, at_col(0), y, 24.0, &gb(g), text, Weight::Semi));
@@ -688,8 +698,8 @@ fn full_bar<'a>(cx: &Cx, p: &Perf) -> El<'a> {
                 l.push(tx_end(u, at_col(1), y, 24.0, &rest, text, Weight::Normal));
             }
             // How much there is at all, where there is room for it.
-            let all = format!("{} / {}", gb(used), (total as f64 / 1e9).round() as u64);
-            let sum = if tw(&all, 24.0) + 20.0 < col {
+            let all = format!("{} / {}", gb(used), whole_gb(total));
+            let sum = if !one && tw(&all, 24.0) + 20.0 < col {
                 all
             } else {
                 gb(used)

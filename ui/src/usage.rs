@@ -15,9 +15,8 @@ pub struct Client {
     pub id: u64,
     /// The card's own memory; `None` where graphics share the system's memory.
     pub vram: Option<u64>,
-    /// Graphics memory that is the system's memory, and how much of it other clients see too.
+    /// Graphics memory that is the system's memory.
     pub system: u64,
-    pub shared: u64,
     pub busy_ns: Option<u64>,
 }
 
@@ -42,7 +41,6 @@ pub fn parse_fdinfo(text: &str) -> Option<Client> {
             "drm-client-id" => (c.id, known) = (n, true),
             "drm-resident-vram" => c.vram = Some(n),
             "drm-resident-gtt" | "drm-resident-memory" => c.system = n,
-            "drm-shared-gtt" | "drm-shared-memory" => c.shared = n,
             "drm-engine-gpu" => c.busy_ns = Some(n),
             _ => {}
         }
@@ -106,9 +104,8 @@ pub fn game_of(procs: &HashMap<u32, (String, u32)>, me: u32) -> HashSet<u32> {
 pub struct Usage {
     /// The game's memory, its graphics' share of the system's memory included; `None`: no game.
     pub game_mem: Option<u64>,
+    /// The game's part of the card's own memory; `None` where graphics use the system's.
     pub game_vram: Option<u64>,
-    /// All graphics memory where it is the system's memory.
-    pub shared_vram: Option<u64>,
     /// The graphics load, 0 to 1, where the clients tell their time.
     pub gpu: Option<f32>,
 }
@@ -192,18 +189,9 @@ fn sum(
     let timed = all().any(|c| c.busy_ns.is_some());
     Usage {
         game_mem: own.map(|m| m + games().map(|c| c.system).sum::<u64>()),
-        game_vram: own.filter(|_| !clients.is_empty()).map(|_| {
-            games()
-                .map(|c| if card { c.vram.unwrap_or(0) } else { c.system })
-                .sum()
-        }),
-        // What clients share is there once.
-        shared_vram: (!card && !clients.is_empty()).then(|| {
-            all()
-                .map(|c| c.system.saturating_sub(c.shared))
-                .sum::<u64>()
-                + all().map(|c| c.shared).max().unwrap_or(0)
-        }),
+        game_vram: own
+            .filter(|_| card)
+            .map(|_| games().filter_map(|c| c.vram).sum()),
         gpu: passed.filter(|p| timed && *p > 0).map(|p| {
             let busy: u64 = all()
                 .filter_map(|c| Some(c.busy_ns?.saturating_sub(*before.get(&c.id)?)))
@@ -239,10 +227,7 @@ mod tests {
         assert_eq!((c.id, c.vram, c.system), (355, Some(12 << 10), 2 << 20));
         let shared = "drm-driver:\tmsm\ndrm-client-id:\t16\ndrm-engine-gpu:\t140 ns\ndrm-shared-memory:\t4 KiB\ndrm-resident-memory:\t8 KiB\n";
         let c = parse_fdinfo(shared).unwrap();
-        assert_eq!(
-            (c.vram, c.system, c.shared, c.busy_ns),
-            (None, 8192, 4096, Some(140))
-        );
+        assert_eq!((c.vram, c.system, c.busy_ns), (None, 8192, Some(140)));
         assert_eq!(parse_fdinfo("pos:\t0\nflags:\t02\n"), None);
     }
 
@@ -273,17 +258,13 @@ mod tests {
 
     #[test]
     fn game_and_all_together() {
-        let c = |id, system, shared, busy| Client {
+        let c = |id, system, busy| Client {
             id,
             vram: None,
             system,
-            shared,
             busy_ns: Some(busy),
         };
-        let clients = BTreeMap::from([
-            (1, (true, c(1, 500, 30, 900))),
-            (2, (false, c(2, 120, 100, 200))),
-        ]);
+        let clients = BTreeMap::from([(1, (true, c(1, 500, 900))), (2, (false, c(2, 120, 200)))]);
         let u = sum(
             &clients,
             Some(1000),
@@ -291,8 +272,7 @@ mod tests {
             Some(1000),
         );
         assert_eq!(u.game_mem, Some(1500));
-        assert_eq!(u.game_vram, Some(500));
-        assert_eq!(u.shared_vram, Some(470 + 20 + 100));
+        assert_eq!(u.game_vram, None);
         assert_eq!(u.gpu, Some(0.6));
         assert_eq!(sum(&clients, None, &HashMap::new(), None).game_mem, None);
     }

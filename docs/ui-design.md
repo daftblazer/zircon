@@ -123,7 +123,8 @@ steps through them:
   thread at 95 % or more is a solid accent column and is named under the columns; no
   per-thread percentages); then GPU with a thin meter; then a small table of memory and video
   memory in GB with the columns Game, System and Total (the first two add up to the third). With
-  no game running only the total is shown.
+  no game running only the total is shown. A handheld has one memory for all, so it has no video
+  memory row (nor in Normal); the size of its memory stands over the row's name.
 
 Stepping between levels is one bar changing shape (see Motion), never a cut.
 
@@ -133,7 +134,7 @@ MangoHud is installed), processor load per thread from `/proc/stat`, temperature
 graphics load and video memory from the card's sysfs files, memory from `/proc/meminfo`. The
 game's part (`ui/src/usage.rs`) is what the processes under the interface and gamescope's reaper
 hold, their graphics memory from the driver's `fdinfo`. On a handheld, where graphics use the
-system's memory, video memory is a part of memory (the game's memory includes it), and the
+system's memory, they count in the game's and the system's memory, and the
 graphics load comes from `fdinfo` too. A
 reading the machine does not offer is left out, not shown empty. `tests/perf-test.sh` checks
 them over a real game in headless gamescope.
