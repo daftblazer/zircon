@@ -1,0 +1,17 @@
+Subject: [PATCH] steamcompmgr: keep the frame limit of GAMESCOPE_FPS_LIMIT
+
+Every painted frame sets the limit back to the base one (--framerate-limit, normally none), so the property's value was gone with
+the next picture. The property now sets the base.
+---
+--- a/src/steamcompmgr.cpp
++++ b/src/steamcompmgr.cpp
+@@ -8187,7 +8187,8 @@
+ 	}
+ 	if ( ev->atom == ctx->atoms.gamescopeFPSLimit )
+ 	{
+-		g_nSteamCompMgrTargetFPS = get_prop( ctx, ctx->root, ctx->atoms.gamescopeFPSLimit, 0 );
++		g_nSteamCompMgrBaseTargetFPS = get_prop( ctx, ctx->root, ctx->atoms.gamescopeFPSLimit, 0 );
++		update_app_target_refresh_cycle();
+ 		update_runtime_info();
+ 	}
+ 	for (int i = 0; i < gamescope::GAMESCOPE_SCREEN_TYPE_COUNT; i++)

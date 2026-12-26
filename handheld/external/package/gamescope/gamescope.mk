@@ -18,6 +18,7 @@ GAMESCOPE_PARTS = \
 	src/reshade=https://github.com/Joshua-Ashton/reshade/archive/696b14cd6006ae9ca174e6164450619ace043283/reshade-696b14cd6006ae9ca174e6164450619ace043283.tar.gz \
 	thirdparty/SPIRV-Headers=https://github.com/KhronosGroup/SPIRV-Headers/archive/d790ced752b5bfc06b6988baadef6eb2d16bdf96/SPIRV-Headers-d790ced752b5bfc06b6988baadef6eb2d16bdf96.tar.gz \
 	subprojects/glm=https://github.com/g-truc/glm/archive/0af55ccecd98d4e5a8d1fad7de25ba429d60e863/glm-0af55ccecd98d4e5a8d1fad7de25ba429d60e863.tar.gz \
+	subprojects/vulkan-headers=https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.335.tar.gz \
 	subprojects/stb=https://github.com/nothings/stb/archive/5736b15f7ea0ffb08dd38af21067c314d6a3aae9/stb-5736b15f7ea0ffb08dd38af21067c314d6a3aae9.tar.gz
 GAMESCOPE_EXTRA_DOWNLOADS = $(foreach p,$(GAMESCOPE_PARTS),$(lastword $(subst =, ,$(p))))
 
@@ -44,7 +45,10 @@ GAMESCOPE_DEPENDENCIES = host-pkgconf host-python-glslang host-wayland hwdata li
 	xlib_libXext xlib_libXfixes xlib_libXi xlib_libXmu xlib_libXrender xlib_libXres xlib_libXtst \
 	xlib_libXxf86vm xwayland
 
-# The layer for Vulkan games in X11 windows needs newer Vulkan headers than Buildroot has.
+# The layer for Vulkan games in X11 windows needs newer Vulkan headers than Buildroot has. Without the layer the frame limit does
+# not reach a game that runs without V-Sync.
+GAMESCOPE_CFLAGS = $(TARGET_CFLAGS) -I$(@D)/subprojects/vulkan-headers/include
+GAMESCOPE_CXXFLAGS = $(TARGET_CXXFLAGS) -I$(@D)/subprojects/vulkan-headers/include
 GAMESCOPE_CONF_OPTS = \
 	--force-fallback-for=wlroots-0.20,libliftoff,libdisplay-info,vkroots \
 	-Ddrm_backend=enabled \
@@ -57,6 +61,6 @@ GAMESCOPE_CONF_OPTS = \
 	-Denable_openvr_support=false \
 	-Denable_tests=false \
 	-Denable_zenity=false \
-	-Denable_gamescope_wsi_layer=false
+	-Denable_gamescope_wsi_layer=true
 
 $(eval $(meson-package))
