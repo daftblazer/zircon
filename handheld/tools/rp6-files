@@ -18,33 +18,54 @@ CHUNK = 32 << 20
 def main(top, to):
     if not to.startswith("/game/") or ".." in to:
         sys.exit("only into a folder of /game")
-    link = rp6.Link()
+    line = [rp6.Link()]
+
+    def again(what):
+        """The link loses data now and then: everything asked here may be asked twice."""
+        for left in range(8, -1, -1):
+            try:
+                line[0] = line[0] or rp6.Link()
+                return what(line[0])
+            except (rp6.Gone, SystemExit) as e:
+                if not left:
+                    raise
+                print(f"once more: {e}", flush=True)
+                line[0] = None
+                time.sleep(4)
 
     def sh(script, seconds=300):
-        out = io.BytesIO()
-        if code := link.run(script, seconds, out):
-            sys.exit(f"on the device: exit {code}: {out.getvalue().decode(errors='replace')}")
-        return out.getvalue().decode(errors="replace")
+        def ask(link):
+            out = io.BytesIO()
+            code = link.run(script, seconds, out)
+            return code, out.getvalue().decode(errors="replace")
+        code, text = again(ask)
+        if code:
+            sys.exit(f"on the device: exit {code}: {text}")
+        return text
+
+    def piece(data):
+        again(lambda link: link.put(data, 0o600, "/tmp/piece"))
 
     # Read only while games run from it; open for the copy.
     sh("mount -o remount,rw /game")
     try:
-        send(link, sh, top, to)
+        send(piece, sh, top, to)
     finally:
         # Not after a lost link: then the next copy or start sees to it.
         if sys.exc_info()[0] is not rp6.Gone:
             sh("sync; mount -o remount,ro /game")
 
 
-def send(link, sh, top, to):
+def send(piece, sh, top, to):
     q = shlex.quote
     files = sorted(os.path.relpath(os.path.join(d, f), top) for d, _, fs in os.walk(top, followlinks=True) for f in fs)
     dirs = sorted({os.path.dirname(f) for f in files})
     sh("".join(f"mkdir -p {q(os.path.join(to, d))}\n" for d in dirs) + "true")
     there = {}
-    for l in sh(f"cd {q(to)} && find . -type f -exec stat -c '%s %n' {{}} +").splitlines():
-        size, _, name = l.partition(" ")
-        there[os.path.normpath(name)] = int(size)
+    for l in sh(f"cd {q(to)} && find . -type f -exec ls -ln {{}} +").splitlines():
+        # mode, links, owner, group, size, three for the date, name
+        words = l.split(None, 8)
+        there[os.path.normpath(words[8])] = int(words[4])
     size = {f: os.path.getsize(os.path.join(top, f)) for f in files}
     todo = [f for f in files if there.get(f) != size[f]]
     need = sum(size[f] for f in todo)
@@ -59,16 +80,24 @@ def send(link, sh, top, to):
         total = hashlib.sha256()
         with open(os.path.join(top, f), "rb") as src:
             mode = os.fstat(src.fileno()).st_mode & 0o777
-            sh(f": > {part}")
+            # What an earlier copy left goes on from its last whole piece.
+            have = there.get(f + ".part", 0) // CHUNK
+            sh(f"[ -e {part} ] || : > {part}")
+            at = -1
             while data := src.read(CHUNK):
+                at += 1
                 total.update(data)
-                link.put(data, 0o600, "/tmp/piece")
-                sh(f"cat /tmp/piece >> {part}")
+                if at >= have:
+                    piece(data)
+                    sh(f"dd if=/tmp/piece of={part} bs=1M seek={at * (CHUNK >> 20)} conv=notrunc 2>&1")
                 sent += len(data)
                 if sent - told >= 1 << 30:
                     told = sent
                     print(f"{sent >> 20} of {need >> 20} MB, {sent / (1 << 20) / (time.time() - began):.0f} MB/s", flush=True)
+        if not size[f]:
+            sh(f": > {part}")
         if sh(f"sync; sha256sum < {part}", 900).split()[0] != total.hexdigest():
+            sh(f"rm -f {part}")
             sys.exit(f"{f}: arrived differently; run it again")
         sh(f"chmod {mode:o} {part} && mv {part} {q(goal)}")
     sh("rm -f /tmp/piece; sync")

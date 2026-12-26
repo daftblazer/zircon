@@ -1,0 +1,29 @@
+#!/bin/bash
+# Which game on the internal storage starts at power on: tools/rp6-pick [NAME]
+# NAME is a folder of /game with medium/novadisc.toml (a game copied with rp6-files). Without NAME: what is there, * is picked.
+# Nothing is removed and saves are not touched. It counts from the next start: tools/rp6 reboot.
+set -euo pipefail
+here=$(dirname "$(realpath "$0")"); name=${1:-}
+[[ $name =~ ^[A-Za-z0-9_-]*$ ]] || { echo "not a folder's name: $name" >&2; exit 2; }
+"$here/rp6" run "name=$name"'
+cd /game || exit 1
+now=$(readlink zircon-medium)
+if [ -z "$name" ]; then
+    for m in */medium/novadisc.toml; do
+        g=${m%%/*}; [ "$now" = "$g/medium" ] && s="*" || s=" "
+        echo "$s $g: $(sed -n "s/^title = \"\(.*\)\"/\1/p" "$m")"
+    done
+    exit 0
+fi
+toml=$name/medium/novadisc.toml
+[ -f "$toml" ] || { echo "no $toml on the device"; exit 1; }
+[ ! -d zircon-medium ] || [ -L zircon-medium ] || { echo "zircon-medium is a folder still: move it to GAME/medium first"; exit 1; }
+id=$(sed -n "s/^id = \"\(.*\)\"/\1/p" "$toml"); exec=$(sed -n "s/^exec = \"\(.*\)\"/\1/p" "$toml" | head -1)
+top=$(readlink "$name/medium/game" 2>/dev/null || echo "/game/$name")
+mount -o remount,rw /game || exit 1
+ln -sfn "$top" "$name/medium/game"
+top=${top#/game}; top=${top#/}
+printf "%s\n%s\n" "$id" "${top:+$top/}$exec" > zircon-game.txt.new && mv zircon-game.txt.new zircon-game.txt
+rm -f zircon-medium; ln -s "$name/medium" zircon-medium
+sync; mount -o remount,ro /game
+echo "picked $name:"; cat zircon-game.txt'
