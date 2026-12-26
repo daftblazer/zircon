@@ -171,3 +171,7 @@ CONFIG_QCOM_STATS=y
 
 # Zircon mirrors the gamepad onto a virtual one that games see.
 CONFIG_INPUT_UINPUT=y
+
+# --- No text on the screen, at the start or when the interface has let go of it: the kernel's words are in its log and in ramoops ---
+# CONFIG_DRM_FBDEV_EMULATION is not set
+# CONFIG_LOGO is not set

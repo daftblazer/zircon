@@ -1,6 +1,7 @@
 //! Zircon's PID 1. For now: shows a test picture, writes a log to the card and switches off on the power button.
 
 mod canvas;
+mod charge;
 mod clock;
 mod clocks;
 mod desk;
@@ -82,6 +83,9 @@ fn main() {
     let mut kept_light = None;
     let mut own_light = false;
     let mut desk = desk::Desk::default();
+    let mut charging = false;
+    let mut plugged_at = Instant::now();
+    let mut was_off = false;
     let mut rest_until: Option<Option<Duration>> = None;
     // The picture and its light start anew when the screen changes hands.
     let mut screen_since = Instant::now();
@@ -112,7 +116,13 @@ fn main() {
             let left = run_limit.saturating_sub(idle).as_secs();
             let dark = light == rest::Light::Dark;
             // Black as well as unlit: the pixels must be off whatever the panel makes of brightness 0.
-            match s.show(|c| if dark { c.px.fill(0) } else { canvas::test_picture(c, &facts::lines(picture_at, left)) }) {
+            // Nothing until the game is there: a second of anything else is only a flicker.
+            let shown = s.show(|c| match (dark || !game_sought, charging) {
+                (true, _) => c.px.fill(0),
+                (_, true) => charge::picture(c, charge::percent()),
+                _ => canvas::test_picture(c, &facts::lines(picture_at, left)),
+            });
+            match shown {
                 Ok(()) if picture_at.is_none() => {
                     let at = (facts::uptime(), facts::since_power_on());
                     say(&format!("first picture {:.2} s after the kernel's start, {:.2} s on the chip's counter", at.0, at.1));
@@ -126,7 +136,7 @@ fn main() {
                 }
                 Err(_) => {}
             }
-            next_draw = now + Duration::from_secs(1);
+            next_draw = now + Duration::from_secs(if dark { 30 } else { 1 });
         }
         if !log_ready {
             log_ready = mount_log();
@@ -138,11 +148,19 @@ fn main() {
                 saves_ready = true;
                 SAVES_MOUNTED.store(true, Ordering::Relaxed);
                 clock::start();
+                was_off = charge::was_off();
             }
             // Without its saves a game doesn't start: what is played would be lost.
-            if game_ready && saves_ready && sound::ready() {
+            let plugged = charge::plugged();
+            if game_ready && saves_ready && sound::ready() && (plugged.is_some() || !was_off) {
                 game_sought = true;
-                game_wanted = true;
+                charging = charge::only(was_off, plugged, charge::percent());
+                game_wanted = !charging;
+                if charging {
+                    say("only charging");
+                    screen_since = Instant::now();
+                    next_draw = Duration::ZERO;
+                }
             }
         } else if !game_sought {
             game_sought = true;
@@ -184,23 +202,36 @@ fn main() {
         }
         let presses = keys.presses();
         let was_dark = light == rest::Light::Dark;
-        let new_light = rest::light(keys.touched().max(Some(screen_since)).map_or(now, |t| t.elapsed()));
+        let untouched = keys.touched().max(Some(screen_since)).map_or(now, |t| t.elapsed());
+        let new_light = if charging { charge::light(untouched) } else { rest::light(untouched) };
         if lit && new_light != light {
             light::rest(light, new_light, &mut kept_light);
             light = new_light;
             next_draw = Duration::ZERO;
         }
         // On a dark screen a button only wakes it; letting go of it doesn't count either.
-        if was_dark {
+        if was_dark && !charging {
             keys.forget_power();
         }
-        for press in presses.into_iter().filter(|_| !was_dark) {
+        let mut off: Option<&str> = None;
+        if charging {
+            if charge::plugged() != Some(false) {
+                plugged_at = Instant::now();
+            } else if plugged_at.elapsed() >= charge::UNPLUGGED {
+                power_off("unplugged after charging", log_ready, picture_at);
+            }
+            if presses.contains(&keys::Press::PowerLong) {
+                say("switched on while charging");
+                charging = false;
+                game_wanted = true;
+                screen_since = Instant::now();
+            }
+        }
+        let awake = !was_dark && !charging && !game_wanted;
+        for press in presses.into_iter().filter(|_| awake) {
             match press {
                 keys::Press::Power => rest_until = Some(None),
-                keys::Press::PowerLong => {
-                    game_over(&mut game, log_ready);
-                    power_off("power button", log_ready, picture_at)
-                }
+                keys::Press::PowerLong => off = Some("power button"),
                 keys::Press::Volume(by) => sound::change(by),
                 keys::Press::Brightness(by) => light::change(by),
             }
@@ -210,22 +241,33 @@ fn main() {
                 desk::Ask::Volume(by) => sound::change(by),
                 desk::Ask::Brightness(by) => light::change(by),
                 desk::Ask::Sleep => rest_until = Some(None),
-                desk::Ask::Off => {
-                    game_over(&mut game, log_ready);
-                    power_off("asked by the interface", log_ready, picture_at)
-                }
+                desk::Ask::Off => off = Some("asked by the interface"),
             }
         }
-        if idle >= run_limit {
-            game_over(&mut game, log_ready);
-            power_off("time limit", log_ready, picture_at);
+        if idle >= run_limit && !charging {
+            off = Some("time limit");
         }
         let wish = link::wish();
-        if matches!(wish, Some(link::Wish::Off | link::Wish::Reboot(_) | link::Wish::Kexec)) {
+        if matches!(wish, Some(link::Wish::Off)) {
+            off = Some("asked by the PC");
+        }
+        if let Some(why) = off.filter(|_| !charging) {
+            game_over(&mut game, log_ready);
+            if charge::plugged() != Some(true) {
+                power_off(why, log_ready, picture_at);
+            }
+            // On the cable the loader would start it again at once.
+            say(&format!("off, but charging: {why}"));
+            charging = true;
+            game_wanted = false;
+            screen_is_ours = true;
+            screen_since = Instant::now();
+            next_draw = Duration::ZERO;
+        }
+        if matches!(wish, Some(link::Wish::Reboot(_) | link::Wish::Kexec)) {
             game_over(&mut game, log_ready);
         }
         match wish {
-            Some(link::Wish::Off) => power_off("asked by the PC", log_ready, picture_at),
             Some(link::Wish::Reboot(reason)) => restart(reason.as_deref(), log_ready, picture_at),
             Some(link::Wish::Kexec) => {
                 finish("starting a new kernel", false, log_ready, picture_at);
@@ -241,7 +283,10 @@ fn main() {
                 }
             }
             Some(link::Wish::Sleep(limit)) => rest_until = Some(limit),
-            Some(link::Wish::Game(true)) => game_wanted = true,
+            Some(link::Wish::Game(true)) => {
+                charging = false;
+                game_wanted = true;
+            }
             Some(link::Wish::Game(false)) => {
                 game_over(&mut game, log_ready);
                 screen_is_ours = true;
@@ -251,7 +296,7 @@ fn main() {
                 say("standing still, as asked");
                 stall = true;
             }
-            None => {}
+            Some(link::Wish::Off) | None => {}
         }
         if let Some(limit) = rest_until.take() {
             say("going to sleep");
@@ -270,7 +315,7 @@ fn main() {
             game_over(&mut game, log_ready);
             power_off(&format!("{zone} at {t:.0} C"), log_ready, picture_at);
         }
-        std::thread::sleep(Duration::from_millis(if screen.is_some() || !screen_is_ours { 50 } else { 10 }));
+        std::thread::sleep(Duration::from_millis(if charging && light == rest::Light::Dark { 200 } else if screen.is_some() || !screen_is_ours { 50 } else { 10 }));
     }
 }
 
@@ -509,6 +554,9 @@ fn restart(reason: Option<&str>, log_ready: bool, picture_at: Option<(f64, f64)>
 }
 
 fn power_off(why: &str, log_ready: bool, picture_at: Option<(f64, f64)>) -> ! {
+    if saves_mounted() {
+        charge::note_off();
+    }
     finish(&format!("switching off: {why}"), false, log_ready, picture_at);
     unsafe { libc::reboot(libc::RB_POWER_OFF) };
     wait_forever()

@@ -1039,7 +1039,8 @@ pub async fn run(
     c.system_update_result().await;
     c.show_display_trial().await;
     c.check_network(false).await;
-    if !c.cfg.data_dir.join(firstboot::DONE_MARK).exists() {
+    // A handheld has one display, no network and its own controls: nothing to ask, so it starts straight into the game.
+    if !c.cfg.in_place && !c.cfg.data_dir.join(firstboot::DONE_MARK).exists() {
         c.first_boot = true;
         c.show_first_boot().await;
     }
@@ -3665,7 +3666,7 @@ mod disc_tests {
             run_dir: dir.path().join("run"),
             game_config: Default::default(),
             wait_for_window: false,
-            in_place: false,
+            in_place: dir.path().join("data/handheld").exists(),
             cache_dir: dir.path().join("cache"),
             system: None,
             debug: None,
@@ -3705,6 +3706,20 @@ mod disc_tests {
         MediaEvent::Disc {
             drive: "/org/freedesktop/UDisks2/drives/BD".into(),
             present,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_handheld_asks_nothing() {
+        let handheld = |data: &Path| std::fs::write(data.join("handheld"), "").unwrap();
+        let mut r = start_ext(true, "", |_| Vec::new(), handheld, Vec::new());
+        assert!(matches!(next(&mut r).await, Ui::InsertScreen { .. }));
+        // Only a disc changes the screen now: with first boot due, its screens would come before.
+        r.media.send(disc(true)).await.unwrap();
+        while let Ok(Some(u)) =
+            tokio::time::timeout(std::time::Duration::from_secs(5), r.ui.recv()).await
+        {
+            assert!(!matches!(u, Ui::FirstBoot { .. }));
         }
     }
 
