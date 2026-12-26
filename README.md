@@ -124,6 +124,7 @@ Not-run is not a pass: a test that can't run says so and fails.
 ## Layout
 
 ```
+handheld/                 the system for the Retroid Pocket 6: kernel, startup program, USB tools (its own README)
 novadisc/                 the disc code: crates (protocol, media), the game SDK, the disc maker
                           and the test discs
 backend/saves/            save staging and pull-safe sync to memory cards
