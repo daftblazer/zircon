@@ -86,6 +86,7 @@ fn main() {
     let mut charging = false;
     let mut plugged_at = Instant::now();
     let mut was_off = false;
+    let mut failed_starts = 0;
     let mut rest_until: Option<Option<Duration>> = None;
     // The picture and its light start anew when the screen changes hands.
     let mut screen_since = Instant::now();
@@ -185,7 +186,14 @@ fn main() {
         if let Some(status) = game.as_mut().and_then(|g| g.try_wait().ok().flatten()) {
             say(&format!("the game ended: {status}"));
             game_over(&mut game, log_ready);
-            screen_is_ours = true;
+            // One that failed right at its start gets two more tries before our own picture comes.
+            if status.success() || screen_since.elapsed() > Duration::from_secs(5) {
+                failed_starts = 0;
+            } else {
+                failed_starts += 1;
+                game_wanted = failed_starts < 3;
+            }
+            screen_is_ours = !game_wanted;
             screen_since = Instant::now();
         }
         if log_ready && now >= next_log {

@@ -25,7 +25,7 @@ pub fn dir() -> Option<PathBuf> {
 }
 
 /// How much larger the quick dock is drawn on a handheld's small screen, and the home screen.
-pub const DOCK_SCALE: f32 = 1.2;
+pub const DOCK_SCALE: f32 = 1.15;
 pub const HOME_SCALE: f32 = 1.3;
 
 /// `scale` on a handheld, else 1.

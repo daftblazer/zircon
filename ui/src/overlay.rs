@@ -824,6 +824,12 @@ fn list_page<'a>(cx: &Cx, dock: &Dock, f: &Facts, head: &Head, pw: f32, ph: f32)
     let (u, t) = (cx.u, &cx.look);
     let inner_w = pw - 40.0 * u;
     let foot_y = ph - 96.0 * u;
+    // A handheld's seven larger rows just fit above the hints.
+    let (top, apart) = if f.handheld.is_some() {
+        (146.0 * u, 20.0 * u)
+    } else {
+        (170.0 * u, 36.0 * u)
+    };
     let mut p: Vec<El> = Vec::new();
     // The head: the game's art, its title, where its saves go, the clock.
     let art: El = match &head.art {
@@ -916,7 +922,7 @@ fn list_page<'a>(cx: &Cx, dock: &Dock, f: &Facts, head: &Head, pw: f32, ph: f32)
     let quit = vec![Row::new(items[quit_i].label.clone()).icon("quit")];
     let (geo, list_h) = row_geometry(u, &main);
     let st = ListState::keyed(cx, "dock-main", idx.min(quit_i - 1), idx < quit_i);
-    p.push(at(20.0 * u, 170.0 * u, menu_list(cx, &main, &st, inner_w)));
+    p.push(at(20.0 * u, top, menu_list(cx, &main, &st, inner_w)));
     // Performance: its level as three small bars at the right, the name of the level left of them.
     if let Some(i) = items.iter().position(|e| e.id == "perf") {
         let w = plate_cover(st.pos(cx.now), &geo, i) * st.plate_alpha(cx.now);
@@ -931,7 +937,7 @@ fn list_page<'a>(cx: &Cx, dock: &Dock, f: &Facts, head: &Head, pw: f32, ph: f32)
             with_alpha(t.accent_ink, 0.75 * t.accent_ink.a),
             w,
         );
-        let y = 170.0 * u + geo[i].0 + geo[i].1 / 2.0;
+        let y = top + geo[i].0 + geo[i].1 / 2.0;
         let right = 20.0 * u + inner_w - 32.0 * u;
         p.push(at(
             right - 52.0 * u,
@@ -945,8 +951,8 @@ fn list_page<'a>(cx: &Cx, dock: &Dock, f: &Facts, head: &Head, pw: f32, ph: f32)
             txt(v.clone(), 28.0 * u, value_ink),
         ));
     }
-    let quit_y = 170.0 * u + list_h + 36.0 * u;
-    p.push(at(36.0 * u, quit_y - 18.0 * u, rule(cx, pw - 72.0 * u)));
+    let quit_y = top + list_h + apart;
+    p.push(at(36.0 * u, quit_y - apart / 2.0, rule(cx, pw - 72.0 * u)));
     let qst = ListState::keyed(cx, "dock-quit", 0, idx == quit_i);
     p.push(at(20.0 * u, quit_y, menu_list(cx, &quit, &qst, inner_w)));
     foot(

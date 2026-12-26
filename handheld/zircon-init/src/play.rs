@@ -75,6 +75,8 @@ fn surroundings(c: &mut Command, saves: &Path) {
         .env("XDG_RUNTIME_DIR", RUNTIME_DIR)
         // An empty layer over the game, kept for Steam's overlay, had gamescope draw every picture again: 85 instead of 127 a second.
         .env("GAMESCOPE_NO_BLANK_OVERLAY_LAYER", "1")
+        // It can be up before the kernel's input devices are; they are taken as they come.
+        .env("WLR_LIBINPUT_NO_DEVICES", "1")
         // Compiled shaders: gamescope's own take 17 s to make again.
         .env("XDG_CACHE_HOME", saves.join("cache"))
         .stdin(Stdio::null());
