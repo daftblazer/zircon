@@ -1,0 +1,20 @@
+#!/bin/sh
+# Puts a build on the internal storage of a running handheld, over USB: tools/rp6-update SHARD_OUT
+# Only its boot partition (zircon-boot). The version that was there stays whole and becomes "Zircon (previous)" in the boot menu;
+# the entry that starts by itself is switched last, after the new files were read back and compared.
+set -eu
+here=$(dirname "$0"); i=$1/images; files="Image.gz rootfs.cpio.gz qcs8550-shard-rp6.dtb"
+"$here/rp6" run 'set -e; p=$(grep -l "^PARTNAME=zircon-boot$" /sys/class/block/sd*/uevent); mkdir -p /tmp/boot
+grep -q " /tmp/boot " /proc/mounts || mount -t vfat /dev/$(basename $(dirname $p)) /tmp/boot'
+now=$("$here/rp6" run "sed -n 's#^linux /\\(.*\\)/Image.gz#\\1#p' /tmp/boot/loader/entries/zircon.conf")
+case $now in zircon) new=zircon-b ;; zircon-b) new=zircon ;; *) echo "unknown entry on the device: $now" >&2; exit 1 ;; esac
+"$here/rp6" run "rm -f /tmp/boot/loader/entries/previous.conf; rm -rf /tmp/boot/$new; mkdir /tmp/boot/$new"
+for f in $files; do "$here/rp6" put "$i/$f" "/tmp/boot/$new/$f"; done
+t=$(mktemp); trap 'rm -f "$t"' EXIT
+sed "s/^options .*/& shard.disk=internal/; s#/shard/#/$new/#" "$i/shard.conf" > "$t"
+"$here/rp6" put "$t" /tmp/boot/loader/entries/zircon.new
+printf 'default zircon*\n' > "$t"; "$here/rp6" put "$t" /tmp/boot/loader/loader.conf
+sums=$(cd "$i" && sha256sum $files)
+"$here/rp6" run "set -e; cd /tmp/boot; sync; echo 3 > /proc/sys/vm/drop_caches; (cd $new; echo '$sums' | sha256sum -c)
+cd loader/entries; sed 's/^title .*/title Zircon (previous)/' zircon.conf > previous.conf; sync; mv zircon.new zircon.conf
+cd /; sync; umount /tmp/boot; echo 'updated: the next start is the new version'"
