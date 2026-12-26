@@ -4213,6 +4213,13 @@ mod disc_tests {
         let old = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, format!("{old}colour = \"blue\"\n")).unwrap();
         r.media.send(ev).await.unwrap();
+        // The rename below must not overtake the card.
+        loop {
+            let ui = tokio::time::timeout(Duration::from_secs(20), r.ui.recv());
+            if let Ui::Card { .. } = ui.await.expect("in time").expect("console running") {
+                break;
+            }
+        }
         let tag = "card:0f8fad5b-d9cb-469f-a165-70867728950e";
         let rename = |name: &str| Input::RenameCard {
             place: tag.into(),
