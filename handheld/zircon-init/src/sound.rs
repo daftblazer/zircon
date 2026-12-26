@@ -1,11 +1,11 @@
-//! Sound: PipeWire moves it between speakers and headphones, WirePlumber decides which. Shard keeps both running.
+//! Sound: PipeWire moves it between speakers and headphones, WirePlumber decides which. Zircon keeps both running.
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::Duration;
 
 /// Where programs find PipeWire (their XDG_RUNTIME_DIR).
-pub const RUNTIME_DIR: &str = "/run/shard";
+pub const RUNTIME_DIR: &str = "/run/zircon-handheld";
 static WANTED: AtomicBool = AtomicBool::new(true);
 static STEPS: AtomicI32 = AtomicI32::new(0);
 static PERCENT: AtomicI32 = AtomicI32::new(0);
@@ -15,8 +15,8 @@ fn command(program: &str) -> Command {
     c.env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
         .env("XDG_RUNTIME_DIR", RUNTIME_DIR)
         // Here WirePlumber keeps the volumes, one for the speakers and one for the headphones.
-        .env("XDG_STATE_HOME", if crate::saves_mounted() { "/saves/shard/sound" } else { "/run/shard/state" })
-        .env("HOME", "/run/shard")
+        .env("XDG_STATE_HOME", if crate::saves_mounted() { "/saves/system/sound" } else { "/run/zircon-handheld/state" })
+        .env("HOME", "/run/zircon-handheld")
         .stdin(Stdio::null());
     c
 }
@@ -35,11 +35,11 @@ fn service(program: &str) -> Option<Child> {
 
 pub fn start() {
     std::thread::spawn(|| {
-        let _ = std::fs::create_dir_all("/run/shard/state");
+        let _ = std::fs::create_dir_all("/run/zircon-handheld/state");
         // The volumes lie on the saves partition, which comes a moment after the start. The sound card takes longer.
         for _ in 0..60 {
             if crate::saves_mounted() {
-                let _ = std::fs::create_dir_all("/saves/shard/sound");
+                let _ = std::fs::create_dir_all("/saves/system/sound");
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));

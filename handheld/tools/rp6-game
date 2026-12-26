@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Puts a game on the card of a running Shard, over USB: tools/rp6-game CARD_IMAGE
+"""Puts a game on the card of a running Zircon, over USB: tools/rp6-game CARD_IMAGE
 
-CARD_IMAGE comes from tools/card-image; its partition shard-game is copied, and an empty shard-saves if the card has none.
+CARD_IMAGE comes from tools/card-image; its partition zircon-game is copied, and an empty zircon-saves if the card has none.
 The card's other partitions and its saves stay. The data goes first and is read back, the partition table last: broken off, the
-next call goes on where it stopped (a game that was there before is gone then; everything else is as before). Afterwards restart Shard; it finds the game then.
-SHARD_DISK (default /dev/mmcblk0, the card) is for tests.
+next call goes on where it stopped (a game that was there before is gone then; everything else is as before). Afterwards restart Zircon; it finds the game then.
+ZIRCON_DISK (default /dev/mmcblk0, the card) is for tests.
 """
 import sys
 sys.dont_write_bytecode = True
@@ -18,8 +18,8 @@ loader.exec_module(rp6)
 
 MB = 1 << 20
 CHUNK = 32 * MB
-CHECK = 1024  # MB read back per request: Shard switches off when it hears nothing for ten minutes
-DISK = os.environ.get("SHARD_DISK", "/dev/mmcblk0")
+CHECK = 1024  # MB read back per request: Zircon switches off when it hears nothing for ten minutes
+DISK = os.environ.get("ZIRCON_DISK", "/dev/mmcblk0")
 
 
 def table(path):
@@ -48,11 +48,11 @@ def main(image):
             f.truncate(sectors * 512)
         label, card = table(disk)
         _, new = table(image)
-        if not {"shard-boot", "shard-log"} <= card.keys():
-            sys.exit(f"not Shard's card: it has {sorted(card)}")
-        others = [p for n, p in card.items() if n != "shard-game"]
-        todo = ["shard-game"] + ([] if "shard-saves" in card else ["shard-saves"])
-        want = {n: p for n, p in card.items() if n != "shard-game"}
+        if not {"zircon-boot", "zircon-log"} <= card.keys():
+            sys.exit(f"not Zircon's card: it has {sorted(card)}")
+        others = [p for n, p in card.items() if n != "zircon-game"]
+        todo = ["zircon-game"] + ([] if "zircon-saves" in card else ["zircon-saves"])
+        want = {n: p for n, p in card.items() if n != "zircon-game"}
         at = (max(p["start"] + p["size"] for p in others) + 2047) // 2048 * 2048
         for n in reversed(todo):  # the saves before the game, so the game can have the rest of the card
             size = new[n]["size"]
@@ -61,7 +61,7 @@ def main(image):
         last = (sectors - 2048) // 2048 * 2048
         if at > last:
             sys.exit(f"too big: {at // 2048} MB needed, the card has {last // 2048}")
-        want["shard-game"]["size"] = last - want["shard-game"]["start"]
+        want["zircon-game"]["size"] = last - want["zircon-game"]["start"]
 
         for n in todo:
             copy(link, sh, image, n, new[n], want[n]["start"] // 2048)

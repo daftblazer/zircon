@@ -1,15 +1,15 @@
 #!/bin/bash
-# Tests the USB link on the PC: shard-init's side and tools/rp6 over a pair of virtual serial ports.
+# Tests the USB link on the PC: zircon-init's side and tools/rp6 over a pair of virtual serial ports.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd); t=$(mktemp -d); pass=0 fail=0
 trap 'kill $pids 2>/dev/null; rm -rf "$t"' EXIT
 check() { if [ "$2" = "$3" ]; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1: got '${2:0:200}'"; fail=$((fail+1)); fi; }
-(cd "$here/shard-init" && cargo build --release -q) || exit 1
+(cd "$here/zircon-init" && cargo build --release -q) || exit 1
 socat pty,raw,echo=0,link="$t/a" pty,raw,echo=0,link="$t/b" & pids=$!
 while [ ! -e "$t/b" ]; do sleep 0.1; done
-"$here/shard-init/target/release/shard-init" --link "$t/a" & pids="$pids $!"
-export SHARD_PORT=$t/b; rp6=$here/tools/rp6
-check "answers" "$($rp6 wait 5)" "Shard answers"
+"$here/zircon-init/target/release/zircon-init" --link "$t/a" & pids="$pids $!"
+export ZIRCON_PORT=$t/b; rp6=$here/tools/rp6
+check "answers" "$($rp6 wait 5)" "Zircon answers"
 check "output and errors" "$($rp6 run 'echo one; echo two >&2')" $'one\ntwo'
 $rp6 run 'exit 7'; check "exit code" $? 7
 $rp6 run -t 1 'sleep 5'; check "time limit" $? 137

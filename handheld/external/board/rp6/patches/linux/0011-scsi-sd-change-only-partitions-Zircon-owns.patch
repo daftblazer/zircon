@@ -1,4 +1,4 @@
-sd: change only the partitions Shard owns
+sd: change only the partitions Zircon owns
 
 The rest of the internal storage (loader, firmware, calibration) can then not be damaged by any program or mistake.
 
@@ -9,10 +9,10 @@ The rest of the internal storage (loader, firmware, calibration) can then not be
  }
  
 +/*
-+ * Shard: the internal storage also holds the loader, the firmware's data and this one device's calibration, which nothing can
-+ * replace. Anything that changes data gets through only when all of it lies inside a partition Shard owns.
++ * Zircon: the internal storage also holds the loader, the firmware's data and this one device's calibration, which nothing can
++ * replace. Anything that changes data gets through only when all of it lies inside a partition Zircon owns.
 + */
-+static bool shard_may_change(struct request *rq)
++static bool zircon_may_change(struct request *rq)
 +{
 +	static const char * const own[] = { "zircon-boot", "zircon-saves", "zircon-game" };
 +	sector_t start = blk_rq_pos(rq), end = start + blk_rq_sectors(rq);
@@ -39,8 +39,8 @@ The rest of the internal storage (loader, firmware, calibration) can then not be
  {
  	struct request *rq = scsi_cmd_to_rq(cmd);
  
-+	if (req_op(rq) != REQ_OP_READ && req_op(rq) != REQ_OP_FLUSH && !shard_may_change(rq)) {
-+		pr_warn_ratelimited("shard: refused to change %s at %llu\n",
++	if (req_op(rq) != REQ_OP_READ && req_op(rq) != REQ_OP_FLUSH && !zircon_may_change(rq)) {
++		pr_warn_ratelimited("zircon: refused to change %s at %llu\n",
 +				    rq->q->disk ? rq->q->disk->disk_name : "?", (unsigned long long)blk_rq_pos(rq));
 +		return BLK_STS_IOERR;
 +	}

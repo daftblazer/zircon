@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the system on the RP6's internal storage, over USB: tools/rp6-install SHARD_OUT BACKUP_FOLDER TABLE_FOLDER check|erase
+# Installs the system on the RP6's internal storage, over USB: tools/rp6-install ZIRCON_OUT BACKUP_FOLDER TABLE_FOLDER check|erase
 # Runs only on the one-time install kernel, which refuses to touch the device's own partitions (nvdata1 to ssd, misc) and every
 # other storage unit. The card must be in: game and saves are copied from there.
 # "erase" ERASES everything else: new partition table (zircon-boot, zircon-saves, zircon-game), new filesystems. "check" only looks.
@@ -7,7 +7,7 @@
 # neither the old nor the new one isn't touched.
 set -eu
 here=$(dirname "$0"); i=$1/images; backup=$2; t=$3; what=$4
-files="Image.gz rootfs.cpio.gz qcs8550-shard-rp6.dtb"
+files="Image.gz rootfs.cpio.gz qcs8550-zircon-rp6.dtb"
 end=30150654
 run() { "$here/rp6" run "$@"; }
 sum() { sha256sum "$1" | cut -d' ' -f1; }
@@ -15,10 +15,10 @@ sum() { sha256sum "$1" | cut -d' ' -f1; }
 table() { run "dd if=/dev/sda bs=4096 count=6 iflag=direct 2>/dev/null | sha256sum; dd if=/dev/sda bs=4096 skip=$end count=2 iflag=direct 2>/dev/null | sha256sum" | cut -d' ' -f1 | tr '\n' ' '; }
 old="$(sum "$t/old-start.bin") $(sum "$t/old-end.bin") "; new="$(sum "$t/new-start.bin") $(sum "$t/new-end.bin") "
 run 'set -e
-[ "$(uname -r)" = 7.4.0-shard-install ] || { echo "not the install kernel"; exit 1; }
+[ "$(uname -r)" = 7.4.0-zircon-install ] || { echo "not the install kernel"; exit 1; }
 [ "$(cat /sys/class/block/sda/size)" = 241205248 ] || { echo "sda is not the expected unit"; exit 1; }
 ! grep -q "^/dev/sda" /proc/mounts || { echo "the internal storage is in use"; exit 1; }
-[ -s /game/shard-game.txt ] && grep -q " /saves " /proc/mounts || { echo "no game or saves on the card"; exit 1; }
+[ -s /game/zircon-game.txt ] && grep -q " /saves " /proc/mounts || { echo "no game or saves on the card"; exit 1; }
 [ -x /sbin/mke2fs ] || [ -x /usr/sbin/mke2fs ]; df -h /game /saves | tail -n 2'
 now=$(table)
 case $now in "$old") echo "partition table: as backed up" ;; "$new") echo "partition table: already the new one" ;; *) echo "unknown partition table: $now" >&2; exit 1 ;; esac
@@ -56,8 +56,8 @@ cd /; umount /tmp/g; umount /tmp/s'
 # The boot files go last: until then the loader finds nothing to start here and shows its menu.
 run 'mkdir -p /tmp/esp && mount -t vfat /dev/sda11 /tmp/esp && mkdir -p /tmp/esp/zircon /tmp/esp/loader/entries'
 for f in $files; do "$here/rp6" put "$i/$f" "/tmp/esp/zircon/$f"; done
-sed 's/^options .*/& shard.disk=internal/; s#/shard/#/zircon/#' "$i/shard.conf" > "$i/zircon.conf"
-"$here/rp6" put "$i/zircon.conf" /tmp/esp/loader/entries/zircon.conf
+f=$(mktemp); sed 's/^options .*/& zircon.disk=internal/' "$i/zircon.conf" > "$f"
+"$here/rp6" put "$f" /tmp/esp/loader/entries/zircon.conf; rm -f "$f"
 sums=$(cd "$i" && sha256sum $files)
 run "set -e; cd /; umount /tmp/esp; mount -t vfat /dev/sda11 /tmp/esp; cd /tmp/esp/zircon; echo '$sums' | sha256sum -c
 cat ../loader/entries/zircon.conf; cd /; umount /tmp/esp; sync"

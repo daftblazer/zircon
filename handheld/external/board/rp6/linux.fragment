@@ -1,5 +1,5 @@
 # On top of arm64's defconfig with every module dropped (tools/kernel-config.sh).
-CONFIG_LOCALVERSION="-shard"
+CONFIG_LOCALVERSION="-zircon"
 # CONFIG_LOCALVERSION_AUTO is not set
 # CONFIG_MODULES is not set
 CONFIG_ARCH_QCOM=y
@@ -8,7 +8,7 @@ CONFIG_EFI_STUB=y
 CONFIG_BLK_DEV_INITRD=y
 CONFIG_RD_GZIP=y
 CONFIG_DEVTMPFS=y
-# --- The internal storage: patch 0011 lets only Shard's own partitions be changed. The loader's settings stay out of reach ---
+# --- The internal storage: patch 0011 lets only Zircon's own partitions be changed. The loader's settings stay out of reach ---
 CONFIG_SCSI=y
 CONFIG_BLK_DEV_SD=y
 CONFIG_SCSI_UFSHCD=y

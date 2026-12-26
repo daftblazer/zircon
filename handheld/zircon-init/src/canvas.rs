@@ -57,7 +57,7 @@ pub fn test_picture(c: &mut Canvas, lines: &[String]) {
         ("BLACK", 0x000000),
     ];
     c.rect(0, 0, W, H, 0x101018);
-    c.text(100, 60, 12, 0xffffff, "SHARD");
+    c.text(100, 60, 12, 0xffffff, "ZIRCON");
     c.text(640, 84, 5, 0xa0a0b0, "this line is at the top");
     for (i, (name, rgb)) in BARS.iter().enumerate() {
         let x = 100 + i * 215;

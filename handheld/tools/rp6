@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""rp6: talks to a running Shard over the USB cable (shard-init/src/link.rs has the protocol).
+"""rp6: talks to a running Zircon over the USB cable (zircon-init/src/link.rs has the protocol).
 
-  rp6 wait [SECONDS]            until Shard answers (default 60)
+  rp6 wait [SECONDS]            until Zircon answers (default 60)
   rp6 run [-t SECONDS] COMMAND  runs it in the device's shell; exits with its code
   rp6 put FILE PATH             copies a file there (its mode too)
   rp6 get PATH FILE             copies a file here
@@ -9,14 +9,14 @@
                                      the graphics chip doesn't start after it
   rp6 guard IMAGE INITRD CMDLINE     has it start if the running one crashes
   rp6 reboot [bootloader] | off | stall
-  rp6 screen off | on            Shard's picture leaves the screen to another program | comes back
+  rp6 screen off | on            Zircon's picture leaves the screen to another program | comes back
   rp6 sleep [SECONDS]            sleeps, so many seconds at most
-  rp6 game on | off              starts the card's game | ends it, Shard's picture comes back
-Port: /dev/shard (tools/70-shard.rules), or SHARD_PORT.
+  rp6 game on | off              starts the card's game | ends it, Zircon's picture comes back
+Port: /dev/zircon-handheld (tools/70-zircon-handheld.rules), or ZIRCON_PORT.
 """
 import gzip, os, select, sys, termios, time, tty
 
-PORT = os.environ.get("SHARD_PORT", "/dev/shard")
+PORT = os.environ.get("ZIRCON_PORT", "/dev/zircon-handheld")
 
 
 class Gone(Exception):
@@ -46,7 +46,7 @@ class Link:
         end = time.time() + 7
         while self.line(end) != word:
             pass
-        # The device can't know the time by itself. An older Shard answers that it doesn't understand.
+        # The device can't know the time by itself. An older Zircon answers that it doesn't understand.
         self.send(f"time {int(time.time())} {zone()}\n".encode())
         self.line(time.time() + 7)
 
@@ -124,7 +124,7 @@ def main(a):
         while True:
             try:
                 Link()
-                return print("Shard answers")
+                return print("Zircon answers")
             except Gone as e:
                 if time.time() > end:
                     raise

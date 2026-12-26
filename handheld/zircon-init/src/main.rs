@@ -1,4 +1,4 @@
-//! Shard's PID 1. For now: shows a test picture, writes a log to the card and switches off on the power button.
+//! Zircon's PID 1. For now: shows a test picture, writes a log to the card and switches off on the power button.
 
 mod canvas;
 mod clock;
@@ -30,7 +30,7 @@ const RUN_LIMIT_PROGRAM: Duration = Duration::from_secs(3600);
 const TOO_HOT_C: f64 = 95.0;
 /// The card, its game and the sound service are looked for this long.
 const CARD_WAIT: Duration = Duration::from_secs(15);
-const LOG_LABEL: &str = "shard-log";
+const LOG_LABEL: &str = "zircon-log";
 const LOG_DIR: &str = "/log";
 
 fn main() {
@@ -44,7 +44,7 @@ fn main() {
         return;
     }
     if std::process::id() != 1 {
-        eprintln!("shard-init runs as PID 1 (or with --picture FILE.ppm, --link PORT)");
+        eprintln!("zircon-init runs as PID 1 (or with --picture FILE.ppm, --link PORT)");
         std::process::exit(2);
     }
     let start = Instant::now();
@@ -52,13 +52,13 @@ fn main() {
     mount("proc", "/proc", "proc", 0);
     mount("sysfs", "/sys", "sysfs", 0);
     mount("debugfs", "/sys/kernel/debug", "debugfs", 0);
-    say(&format!("shard-init {} at {:.2} s after the kernel's start", env!("CARGO_PKG_VERSION"), facts::uptime()));
+    say(&format!("zircon-init {} at {:.2} s after the kernel's start", env!("CARGO_PKG_VERSION"), facts::uptime()));
     let _ = std::fs::create_dir_all("/dev/shm");
     mount("tmpfs", "/dev/shm", "tmpfs", 0);
     mount("tmpfs", "/tmp", "tmpfs", 0);
     mount("tmpfs", "/run", "tmpfs", 0);
     mount("pstore", "/sys/fs/pstore", "pstore", 0);
-    if fs::read_to_string("/proc/cmdline").unwrap_or_default().split_whitespace().any(|w| w == "shard.savelog") {
+    if fs::read_to_string("/proc/cmdline").unwrap_or_default().split_whitespace().any(|w| w == "zircon.savelog") {
         save_crash_log();
     }
     link::start();
@@ -311,7 +311,7 @@ fn keep(path: &str, text: &str) -> std::io::Result<()> {
 /// A line in the kernel's log, which ends up in the log on the card.
 fn say(msg: &str) {
     if let Ok(mut f) = OpenOptions::new().write(true).open("/dev/kmsg") {
-        let _ = f.write_all(format!("<5>shard: {msg}\n").as_bytes());
+        let _ = f.write_all(format!("<5>zircon: {msg}\n").as_bytes());
     }
 }
 
@@ -327,7 +327,7 @@ fn game_over(game: &mut Option<std::process::Child>, log_ready: bool) {
     play::end(&mut child);
     clocks::keep_awake(false);
     if log_ready {
-        let _ = fs::copy("/run/shard/game.txt", format!("{LOG_DIR}/game.txt"));
+        let _ = fs::copy("/run/zircon-handheld/game.txt", format!("{LOG_DIR}/game.txt"));
     }
     unsafe { libc::sync() };
 }
@@ -341,23 +341,23 @@ fn mount_log() -> bool {
     mount_part(LOG_LABEL, LOG_DIR, "vfat", libc::MS_NOATIME)
 }
 
-/// Whether this Shard was started from the internal storage: its boot entry there says so. Else it lives on the card.
+/// Whether this Zircon was started from the internal storage: its boot entry there says so. Else it lives on the card.
 fn internal() -> bool {
     static SAID: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SAID.get_or_init(|| fs::read_to_string("/proc/cmdline").unwrap_or_default().split_whitespace().any(|w| w == "shard.disk=internal"))
+    *SAID.get_or_init(|| fs::read_to_string("/proc/cmdline").unwrap_or_default().split_whitespace().any(|w| w == "zircon.disk=internal"))
 }
 
-/// The partitions on the internal storage are called zircon-*, those on a test card shard-*.
+/// The disk to look on and the partition's name: the same names on the internal storage and on a test card. Internally the log has no
+/// partition of its own, and an empty name matches none.
 fn part_name(label: &str, internal: bool) -> (&'static str, &str) {
     match (internal, label) {
         (false, _) => ("mmcblk", label),
-        (true, play::GAME_LABEL) => ("sd", "zircon-game"),
-        (true, play::SAVES_LABEL) => ("sd", "zircon-saves"),
-        (true, _) => ("sd", ""),
+        (true, LOG_LABEL) => ("sd", ""),
+        (true, _) => ("sd", label),
     }
 }
 
-/// Mounts one of Shard's partitions: found by its name, on the disk Shard was started from. True if it is there already.
+/// Mounts one of Zircon's partitions: found by its name, on the disk Zircon was started from. True if it is there already.
 fn mount_part(label: &str, dir_to: &str, kind: &str, flags: libc::c_ulong) -> bool {
     if fs::read_to_string("/proc/mounts").unwrap_or_default().lines().any(|l| l.split(' ').nth(1) == Some(dir_to)) {
         return true;
@@ -525,8 +525,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn partitions_are_looked_for_on_the_disk_shard_started_from() {
-        assert_eq!(part_name(play::GAME_LABEL, false), ("mmcblk", "shard-game"));
+    fn partitions_are_looked_for_on_the_disk_zircon_started_from() {
+        assert_eq!(part_name(play::GAME_LABEL, false), ("mmcblk", "zircon-game"));
         assert_eq!(part_name(play::GAME_LABEL, true), ("sd", "zircon-game"));
         assert_eq!(part_name(play::SAVES_LABEL, true), ("sd", "zircon-saves"));
         // An empty name matches no partition.

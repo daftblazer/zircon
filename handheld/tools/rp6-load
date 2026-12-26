@@ -1,6 +1,6 @@
 #!/bin/sh
-# Loads all processor cores of a running Shard for SECONDS and prints charge and temperatures: tools/rp6-load SECONDS [EVERY]
-# Stops by itself at 90 C, or below 30 % battery. Shard's own log has the same values (history.csv on the card).
+# Loads all processor cores of a running Zircon for SECONDS and prints charge and temperatures: tools/rp6-load SECONDS [EVERY]
+# Stops by itself at 90 C, or below 30 % battery. Zircon's own log has the same values (history.csv on the card).
 set -eu
 here=$(dirname "$0"); s=$1; every=${2:-10}
 "$here/rp6" run "for i in 1 2 3 4 5 6 7 8; do timeout $((s+20)) sha256sum /dev/zero > /dev/null 2>&1 & done"

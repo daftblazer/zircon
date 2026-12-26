@@ -1,7 +1,7 @@
 //! The one game: found on the card, started in gamescope, its saves on their own partition.
 //!
-//! The partition shard-game holds the game's files and `shard-game.txt`: its id on the first line, the program to start
-//! (from the partition's top folder) on the second. shard-saves holds one folder per game id, and what gamescope keeps.
+//! The partition zircon-game holds the game's files and `zircon-game.txt`: its id on the first line, the program to start
+//! (from the partition's top folder) on the second. zircon-saves holds one folder per game id, and what gamescope keeps.
 use std::fs;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use crate::sound::RUNTIME_DIR;
 
-pub const GAME_LABEL: &str = "shard-game";
-pub const SAVES_LABEL: &str = "shard-saves";
+pub const GAME_LABEL: &str = "zircon-game";
+pub const SAVES_LABEL: &str = "zircon-saves";
 pub const GAME_DIR: &str = "/game";
 pub const SAVES_DIR: &str = "/saves";
 /// A game that is asked to end gets this long to save.
@@ -39,12 +39,12 @@ fn parse(text: &str) -> Result<Game, String> {
 }
 
 pub fn find() -> Result<Game, String> {
-    parse(&fs::read_to_string(format!("{GAME_DIR}/shard-game.txt")).map_err(|e| format!("shard-game.txt: {e}"))?)
+    parse(&fs::read_to_string(format!("{GAME_DIR}/zircon-game.txt")).map_err(|e| format!("zircon-game.txt: {e}"))?)
 }
 
 /// The game as a medium for Zircon's interface: a folder with its novadisc.toml and pictures, and `game` leading to its files.
-const MEDIUM: &str = "/game/shard-medium";
-const MEDIA_DIR: &str = "/run/shard/media";
+const MEDIUM: &str = "/game/zircon-medium";
+const MEDIA_DIR: &str = "/run/zircon-handheld/media";
 const INTERFACE: &str = "/usr/bin/zircon-ui";
 /// Mirrors the gamepad onto a virtual one: the game sees that one, and the menu over the game can take it away.
 const GAMEPADS: &str = "/usr/bin/zircon-input";
@@ -114,7 +114,7 @@ pub fn start(game: &Game) -> Result<Child, String> {
     } else {
         command(game, saves)
     };
-    if let Ok(log) = fs::File::create("/run/shard/game.txt") {
+    if let Ok(log) = fs::File::create("/run/zircon-handheld/game.txt") {
         if let Ok(both) = log.try_clone() {
             c.stdout(log).stderr(both);
         }
@@ -125,7 +125,7 @@ pub fn start(game: &Game) -> Result<Child, String> {
         let _ = fs::create_dir_all("/run/zircon-input").and_then(|()| fs::create_dir_all(&state));
         let mut pads = Command::new(GAMEPADS);
         pads.env("ZIRCON_INPUT_STATE", state).stdin(Stdio::null());
-        if let Ok(log) = fs::File::create("/run/shard/gamepads.txt") {
+        if let Ok(log) = fs::File::create("/run/zircon-handheld/gamepads.txt") {
             if let Ok(both) = log.try_clone() {
                 pads.stdout(log).stderr(both);
             }
@@ -145,7 +145,7 @@ pub fn end(child: &mut Child) {
     unsafe { libc::kill(group, libc::SIGTERM) };
     let asked = Instant::now();
     while asked.elapsed() < TO_END {
-        // As PID 1 Shard inherits the group's orphans: until they are collected they count as there.
+        // As PID 1 Zircon inherits the group's orphans: until they are collected they count as there.
         while unsafe { libc::waitpid(group, std::ptr::null_mut(), libc::WNOHANG) } > 0 {}
         if gone() {
             return;

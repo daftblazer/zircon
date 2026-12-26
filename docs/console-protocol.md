@@ -105,7 +105,7 @@ Example session:
 
 ### Device state
 
-The same game runs on a console at a TV and on a handheld (Shard) in a train. The player tells it
+The same game runs on a console at a TV and on a handheld in a train. The player tells it
 which it is and how much power it may use, so the game changes its graphics by itself.
 
 The state at start is in the config (`[device]`), so the game can pick its graphics before the

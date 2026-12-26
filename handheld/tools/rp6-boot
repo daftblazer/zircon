@@ -1,6 +1,6 @@
 #!/bin/sh
-# Starts a Shard build on the RP6 from memory: tools/rp6-boot BOOT_IMG
-# From a running Shard or the loader's menu. Uses only "fastboot boot": nothing is written to the device's storage.
+# Starts a Zircon build on the RP6 from memory: tools/rp6-boot BOOT_IMG
+# From a running Zircon or the loader's menu. Uses only "fastboot boot": nothing is written to the device's storage.
 set -eu
 here=$(dirname "$0"); img=$1
 ready() { [ -n "$(fastboot devices 2>/dev/null)" ]; }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
- * Shard on the Retroid Pocket 6: mainline's device tree plus the panel, which mainline 7.4 leaves out.
+ * Zircon on the Retroid Pocket 6: mainline's device tree plus the panel, which mainline 7.4 leaves out.
  * Panel wiring from ROCKNIX / ArmadaOS (qcs8550-retroidpocket-rp6.dts).
  */
 #include "qcom/qcs8550-retroidpocket-rp6.dts"
@@ -279,7 +279,7 @@
 };
 
 /* The clock's offset lies in a memory cell that this chip's driver can't read, and then there is no clock at all. Without it the
- * chip's own count is there; shard-init keeps the offset. */
+ * chip's own count is there; zircon-init keeps the offset. */
 &pmk8550_rtc {
 	/delete-property/ nvmem-cells;
 	/delete-property/ nvmem-cell-names;

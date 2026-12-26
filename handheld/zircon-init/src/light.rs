@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::rest::Light;
 
-const FILE: &str = "/saves/shard/brightness.txt";
+const FILE: &str = "/saves/system/brightness.txt";
 const STEPS: i64 = 16;
 /// A quarter of the full light: comfortable indoors.
 pub const AT_START: i64 = 8;

@@ -1,0 +1,4 @@
+# The handheld's USB link (zircon-init/src/link.rs) as /dev/zircon-handheld, and the loader's fastboot, for the logged-in user.
+# Numbered below 73: the uaccess tag only works before 73-seat-late.rules.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1d6b", ATTRS{idProduct}=="0104", ATTRS{serial}=="zircon", TAG+="uaccess", SYMLINK+="zircon-handheld", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{ID_USB_INTERFACES}=="*:ff4203:*", TAG+="uaccess"

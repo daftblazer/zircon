@@ -1,9 +1,9 @@
-//! Date and time. The power chip counts seconds even while the device is off, but nobody may set it: Shard keeps how far it is
+//! Date and time. The power chip counts seconds even while the device is off, but nobody may set it: Zircon keeps how far it is
 //! from the real time on the saves partition, and learns the real time from the PC (tools/rp6 tells it on every call).
 use std::fs;
 use std::sync::Mutex;
 
-const FILE: &str = "/saves/shard/clock.txt";
+const FILE: &str = "/saves/system/clock.txt";
 /// The time zone as a rule ("CET-1CEST,M3.5.0,M10.5.0/3"), so no zone files are needed.
 static ZONE: Mutex<Option<String>> = Mutex::new(None);
 

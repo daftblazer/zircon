@@ -1,13 +1,13 @@
 #!/bin/sh
-# Puts a build on the card of a running Shard, over USB: tools/rp6-card SHARD_OUT
-# Only the card's own boot partition (shard-boot on mmcblk*). Each file is checked before it takes the old one's place.
+# Puts a build on the card of a running Zircon, over USB: tools/rp6-card ZIRCON_OUT
+# Only the card's own boot partition (zircon-boot on mmcblk*). Each file is checked before it takes the old one's place.
 set -eu
-here=$(dirname "$0"); i=$1/images; files="Image.gz rootfs.cpio.gz qcs8550-shard-rp6.dtb"
-"$here/rp6" run 'set -e; p=$(grep -l "^PARTNAME=shard-boot$" /sys/class/block/mmcblk*/uevent); mkdir -p /tmp/boot
+here=$(dirname "$0"); i=$1/images; files="Image.gz rootfs.cpio.gz qcs8550-zircon-rp6.dtb"
+"$here/rp6" run 'set -e; p=$(grep -l "^PARTNAME=zircon-boot$" /sys/class/block/mmcblk*/uevent); mkdir -p /tmp/boot
 grep -q " /tmp/boot " /proc/mounts || mount -t vfat /dev/$(basename $(dirname $p)) /tmp/boot'
-for f in $files; do "$here/rp6" put "$i/$f" "/tmp/boot/shard/$f.new"; done
-"$here/rp6" put "$i/shard.conf" /tmp/boot/loader/entries/shard.new
+for f in $files; do "$here/rp6" put "$i/$f" "/tmp/boot/zircon/$f.new"; done
+"$here/rp6" put "$i/zircon.conf" /tmp/boot/loader/entries/zircon.new
 sums=$(cd "$i" && sha256sum $files | sed 's/$/.new/')
-"$here/rp6" run "set -e; cd /tmp/boot/shard; echo '$sums' | sha256sum -c
-for f in $files; do mv \$f.new \$f; done; mv ../loader/entries/shard.new ../loader/entries/shard.conf
+"$here/rp6" run "set -e; cd /tmp/boot/zircon; echo '$sums' | sha256sum -c
+for f in $files; do mv \$f.new \$f; done; mv ../loader/entries/zircon.new ../loader/entries/zircon.conf
 cd /; sync; umount /tmp/boot; echo 'card updated'"

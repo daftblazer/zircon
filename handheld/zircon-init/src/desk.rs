@@ -1,12 +1,12 @@
 //! What Zircon's interface shows and changes on this device: battery, volume and brightness. The two talk through
-//! /run/shard/status (one "name value" per line, percent) and the pipe /run/shard/ask ("volume 1", "brightness -1": steps).
+//! /run/zircon-handheld/status (one "name value" per line, percent) and the pipe /run/zircon-handheld/ask ("volume 1", "brightness -1": steps).
 use std::fs::{self, File, OpenOptions};
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::time::{Duration, Instant};
 
-pub const STATUS: &str = "/run/shard/status";
-const ASK: &str = "/run/shard/ask";
+pub const STATUS: &str = "/run/zircon-handheld/status";
+const ASK: &str = "/run/zircon-handheld/ask";
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Ask {
@@ -40,7 +40,7 @@ impl Desk {
     /// What was asked for since the last call; keeps the status up to date.
     pub fn asks(&mut self) -> Vec<Ask> {
         if self.pipe.is_none() {
-            let _ = fs::create_dir_all("/run/shard");
+            let _ = fs::create_dir_all("/run/zircon-handheld");
             let path = std::ffi::CString::new(ASK).unwrap();
             unsafe { libc::mkfifo(path.as_ptr(), 0o622) };
             // Open for writing too: a pipe nobody writes to would otherwise count as ended.

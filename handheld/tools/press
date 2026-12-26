@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Presses the RP6's buttons from the PC: tools/press [KEY+]KEY [TIMES]   KEY: up, down (volume), home, or a number
-Writes the events into the device's own input nodes, so Shard and games see them like real ones."""
+Writes the events into the device's own input nodes, so Zircon and games see them like real ones."""
 import os, struct, subprocess, sys, tempfile
 RP6 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rp6")
 NODE = {"up": (115, "gpio-keys"), "down": (114, "pmic_resin"), "home": (0x13c, "Gamepad")}

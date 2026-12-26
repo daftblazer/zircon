@@ -1,11 +1,11 @@
 #!/bin/bash
-# A card image with Shard and one game: tools/card-image SHARD_OUT DISC_FOLDER OUT.img
-# DISC_FOLDER is a Zircon disc folder (novadisc.toml, parts/). Its files for the RP6 become the partition shard-game (read only
-# on the device); shard-saves starts empty. OUT.img is new; nothing else is written. No device is touched.
+# A card image with Zircon and one game: tools/card-image ZIRCON_OUT DISC_FOLDER OUT.img
+# DISC_FOLDER is a Zircon disc folder (novadisc.toml, parts/). Its files for the RP6 become the partition zircon-game (read only
+# on the device); zircon-saves starts empty. OUT.img is new; nothing else is written. No device is touched.
 set -euo pipefail
 [ $# = 3 ] || { sed -n 2,4p "$0" >&2; exit 2; }
-base=$1/images/shard-sd.img disc=$2 out=$3 saves_mb=512
-[ -s "$base" ] && [ -s "$disc/novadisc.toml" ] || { echo "no Shard image or no disc folder" >&2; exit 1; }
+base=$1/images/zircon-sd.img disc=$2 out=$3 saves_mb=512
+[ -s "$base" ] && [ -s "$disc/novadisc.toml" ] || { echo "no Zircon image or no disc folder" >&2; exit 1; }
 [ ! -e "$out" ] || { echo "$out exists already" >&2; exit 1; }
 work=$(mktemp -d -p "$(dirname "$out")" card-image.XXXX); trap 'rm -rf "$work"' EXIT
 mkdir "$work/game"
@@ -33,19 +33,19 @@ for part in toml["part"]:
             shutil.copy2(f, goal)
 if not (to / run["exec"]).is_file():
     sys.exit(f"start program missing: {run['exec']}")
-(to / "shard-game.txt").write_text(f"{toml['id']}\n{run['exec']}\n")
+(to / "zircon-game.txt").write_text(f"{toml['id']}\n{run['exec']}\n")
 P
 bytes=$(du -sb --apparent-size "$work/game" | cut -f1); files=$(find "$work/game" | wc -l)
 game_mb=$(( bytes * 102 / 100 / 1048576 + files / 200 + 64 ))
-mke2fs -q -t ext4 -L shard-game -m 0 -O ^has_journal -N $((files + 64)) -E root_owner=0:0 -d "$work/game" "$work/game.ext4" "${game_mb}M"
-mke2fs -q -t ext4 -L shard-saves -m 0 -E root_owner=0:0 "$work/saves.ext4" "${saves_mb}M"
+mke2fs -q -t ext4 -L zircon-game -m 0 -O ^has_journal -N $((files + 64)) -E root_owner=0:0 -d "$work/game" "$work/game.ext4" "${game_mb}M"
+mke2fs -q -t ext4 -L zircon-saves -m 0 -E root_owner=0:0 "$work/saves.ext4" "${saves_mb}M"
 e2fsck -fn "$work/game.ext4" > /dev/null 2>&1 || { echo "the game's file system has faults" >&2; exit 1; }
 cp --sparse=always "$base" "$work/card.img"
 end=$(sfdisk -d "$work/card.img" | sed -n 's/.*start= *\([0-9]*\), size= *\([0-9]*\),.*/\1 \2/p' | awk '{e=$1+$2; if (e>m) m=e} END {print m}')
 at=$(( (end + 2047) / 2048 )); saves_at=$at game_at=$((at + saves_mb))
 truncate -s $(( game_at + game_mb + 2 ))M "$work/card.img"
 sfdisk -q --relocate gpt-bak-std "$work/card.img"
-printf 'start=%s, size=%s, type=L, name=%s\n' $((saves_at * 2048)) $((saves_mb * 2048)) shard-saves $((game_at * 2048)) $((game_mb * 2048)) shard-game |
+printf 'start=%s, size=%s, type=L, name=%s\n' $((saves_at * 2048)) $((saves_mb * 2048)) zircon-saves $((game_at * 2048)) $((game_mb * 2048)) zircon-game |
 	sfdisk -q --append "$work/card.img"
 dd if="$work/saves.ext4" of="$work/card.img" bs=1M seek=$saves_at conv=notrunc,sparse status=none
 dd if="$work/game.ext4" of="$work/card.img" bs=1M seek=$game_at conv=notrunc,sparse status=none

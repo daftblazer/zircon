@@ -1,9 +1,9 @@
 #!/bin/sh
-# Puts a build on the internal storage of a running handheld, over USB: tools/rp6-update SHARD_OUT
+# Puts a build on the internal storage of a running handheld, over USB: tools/rp6-update ZIRCON_OUT
 # Only its boot partition (zircon-boot). The version that was there stays whole and becomes "Zircon (previous)" in the boot menu;
 # the entry that starts by itself is switched last, after the new files were read back and compared.
 set -eu
-here=$(dirname "$0"); i=$1/images; files="Image.gz rootfs.cpio.gz qcs8550-shard-rp6.dtb"
+here=$(dirname "$0"); i=$1/images; files="Image.gz rootfs.cpio.gz qcs8550-zircon-rp6.dtb"
 "$here/rp6" run 'set -e; p=$(grep -l "^PARTNAME=zircon-boot$" /sys/class/block/sd*/uevent); mkdir -p /tmp/boot
 grep -q " /tmp/boot " /proc/mounts || mount -t vfat /dev/$(basename $(dirname $p)) /tmp/boot'
 now=$("$here/rp6" run "sed -n 's#^linux /\\(.*\\)/Image.gz#\\1#p' /tmp/boot/loader/entries/zircon.conf")
@@ -11,7 +11,7 @@ case $now in zircon) new=zircon-b ;; zircon-b) new=zircon ;; *) echo "unknown en
 "$here/rp6" run "rm -f /tmp/boot/loader/entries/previous.conf; rm -rf /tmp/boot/$new; mkdir /tmp/boot/$new"
 for f in $files; do "$here/rp6" put "$i/$f" "/tmp/boot/$new/$f"; done
 t=$(mktemp); trap 'rm -f "$t"' EXIT
-sed "s/^options .*/& shard.disk=internal/; s#/shard/#/$new/#" "$i/shard.conf" > "$t"
+sed "s/^options .*/& zircon.disk=internal/; s#/zircon/#/$new/#" "$i/zircon.conf" > "$t"
 "$here/rp6" put "$t" /tmp/boot/loader/entries/zircon.new
 printf 'default zircon*\n' > "$t"; "$here/rp6" put "$t" /tmp/boot/loader/loader.conf
 sums=$(cd "$i" && sha256sum $files)
