@@ -136,9 +136,10 @@ impl Port {
         let began = Instant::now();
         let n = self.f.read(&mut b)?;
         self.buf.extend_from_slice(&b[..n]);
-        // A port without a cable answers at once, over and over.
+        // Nothing, and at once instead of after half a second: the cable was pulled. The kernel has hung the port up, and it stays
+        // silent until it is opened again.
         if n == 0 && began.elapsed() < Duration::from_millis(50) {
-            std::thread::sleep(Duration::from_millis(200));
+            return Err(std::io::Error::other("the cable was pulled"));
         }
         Ok(n > 0)
     }
@@ -347,6 +348,23 @@ mod tests {
         unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
         child.wait().unwrap();
         (String::from_utf8(all).unwrap(), start.elapsed())
+    }
+
+    #[test]
+    fn a_pulled_cable_ends_the_conversation() {
+        let (mut pc, mut port) = (0, 0);
+        let none = std::ptr::null_mut();
+        assert_eq!(unsafe { libc::openpty(&mut pc, &mut port, none, none as *const _, none as *const _) }, 0);
+        // Not into the programs that other tests start: they would keep it open.
+        unsafe { [pc, port].map(|f| libc::fcntl(f, libc::F_SETFD, libc::FD_CLOEXEC)) };
+        let path = fs::read_link(format!("/proc/self/fd/{port}")).unwrap();
+        let (told, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || told.send(serve(path.to_str().unwrap())));
+        std::thread::sleep(Duration::from_millis(700));
+        assert!(ended.try_recv().is_err(), "a quiet port isn't a pulled one");
+        unsafe { libc::close(port) };
+        unsafe { libc::close(pc) };
+        assert!(ended.recv_timeout(Duration::from_secs(2)).expect("still reading a dead port").is_err());
     }
 
     #[test]
