@@ -40,7 +40,7 @@ All sizes are in units of a 1080-high screen (`u = height / 1080`).
 | Rows | 84 u tall at a 90–92 u pitch, radius 18; icons 36–40 u; text inset 32 u (90 u with an icon) |
 | Tall rows | a row with a second line: 100–116 u, second line 24–26 u at 65–70 % |
 | Radius | panes and dialogs 28; plates and rows 18; pills = half their height |
-| Glass | backdrop blurred and tinted with ground `#16161a` 45–50 % (62–66 % over art or a game), plus text colour 2.5 %, edge hairline 20 % |
+| Glass | backdrop blurred and tinted with ground `#16161a` 45–50 % (62–66 % over art; over a game about 78 % and no blur), plus text colour 2.5 %, edge hairline 20 % |
 | Dim | 50 % black over the screen under a dialog |
 | Meters | track text colour 14 %, fill accent; 4–6 u thin, 8–10 u for progress |
 | Toggle | 80 x 42 u pill: accent when on (ink knob), text colour 20 % when off |
@@ -96,16 +96,10 @@ All sizes are in units of a 1080-high screen (`u = height / 1080`).
   backdrop is procedural, so "blurred" is its smooth part), then the tint and the edge.
 - Over disc art: the art is blurred once when the disc is read and is the whole ground; panes
   add tint and edge.
-- Over a game: the panel is its own window and cannot see the game's picture, so the blur is
-  gamescope's: with `GAMESCOPE_BLUR_MODE` 1 it blurs the game only where an overlay window has
-  drawn something, which is exactly under our panes. The UI sets it (radius 30 px, 120 ms fade)
-  only while the in-game panel is open: blurring makes gamescope draw every picture again (it cost
-  a handheld a third of its graphics time), and the performance overlay stays up for hours. That
-  one has no blur, and neither has a session without gamescope (cage): tint at about 78 % and the
-  edge.
-  Not yet seen on a screen: gamescope's headless screenshots leave overlay windows out, so the
-  blur, the side panel and the performance bar over a real game can only be looked at on a
-  display (the walker pictures them over a stand-in game).
+- Over a game: the panel is its own window and cannot see the game's picture, and nothing blurs it:
+  tint at about 78 % and the edge. gamescope could blur the game under the panes, but it then draws
+  every picture again (on the handheld 85 instead of 145 pictures a second, with the panel or the
+  performance overlay up). Without the blur the panel costs almost nothing.
 
 ## Icons
 

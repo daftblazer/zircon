@@ -238,15 +238,6 @@ impl Theme {
     }
 
     /// The same look with every colour's opacity multiplied by `f` (a scene fading in).
-    /// The look for panes over a game that gamescope blurs under them: the tint of the other glass
-    /// (62-66 %) instead of the plain one (78 %), docs/ui-design.md.
-    pub fn over_blur(&self) -> Theme {
-        Theme {
-            dock_bar: self.glass_art,
-            ..*self
-        }
-    }
-
     pub fn faded(&self, f: f32) -> Theme {
         let f = f.clamp(0.0, 1.0);
         let m = |c: Color| Color { a: c.a * f, ..c };

@@ -155,61 +155,21 @@ pub fn save(data_dir: &Path, game: &str, s: &Settings) -> std::io::Result<()> {
     std::fs::rename(tmp, path)
 }
 
-/// gamescope blurs the game under the overlay layers' transparent parts when the root window's
-/// `GAMESCOPE_BLUR_MODE` is 1 ("cond": only while there is a layer above the game;
-/// `BLUR_MODE_COND` in gamescope's rendervulkan.hpp).
-const BLUR_MODE_COND: u32 = 1;
-/// `GAMESCOPE_BLUR_RADIUS` is in pixels; gamescope turns it into a gaussian of about that radius
-/// (`g_BlurRadius = pixel / 2 + 1`, kernel radius `2 * g_BlurRadius - 1`, at most 18, in
-/// steamcompmgr.cpp). 30 px reads as frosted glass at 1080p.
-const BLUR_RADIUS_PX: u32 = 30;
-/// `GAMESCOPE_BLUR_FADE_DURATION`, ms: how long the blur takes to come in or go out when the mode
-/// changes.
-const BLUR_FADE_MS: u32 = 120;
-
-/// Whether the dock is open, for the blur.
-static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Only the open dock blurs the game: blurring makes gamescope draw every picture again on the graphics chip (a third of a
-/// handheld's), and the performance overlay stays up for hours.
-fn blur_mode(open: bool) -> u32 {
-    if open { BLUR_MODE_COND } else { 0 }
-}
-
-/// The dock opened or closed.
-pub fn opened(open: bool, caps: Caps) {
-    OPEN.store(open, std::sync::atomic::Ordering::Relaxed);
-    if caps.gamescope {
-        // The value is read when it is written, so that the last of two quick changes stays.
-        std::thread::spawn(|| write_atoms(&[(b"GAMESCOPE_BLUR_MODE", blur_now())]));
-    }
-}
-
-fn blur_now() -> u32 {
-    blur_mode(OPEN.load(std::sync::atomic::Ordering::Relaxed))
-}
-
-/// The atoms and their values for `s` on a display refreshing `refresh` times a second: the
-/// game's limit, filter and sharpness, and (always the same) the blur under the panes.
-pub fn atoms(s: &Settings, refresh: u32) -> [(&'static [u8], u32); 7] {
+/// The atoms and their values for `s` on a display refreshing `refresh` times a second. No blur
+/// under the panes: it makes gamescope draw every picture again on the graphics chip, which cost a
+/// handheld 60 of 145 pictures a second.
+pub fn atoms(s: &Settings, refresh: u32) -> [(&'static [u8], u32); 4] {
     [
         (b"GAMESCOPE_FPS_LIMIT", s.fps.fps(refresh)),
         (b"GAMESCOPE_SCALING_FILTER", s.filter as u32),
         (b"GAMESCOPE_FSR_SHARPNESS", u32::from(s.sharpness)),
         (b"GAMESCOPE_SHARPNESS", u32::from(s.sharpness)),
-        (b"GAMESCOPE_BLUR_MODE", blur_now()),
-        (b"GAMESCOPE_BLUR_RADIUS", BLUR_RADIUS_PX),
-        (b"GAMESCOPE_BLUR_FADE_DURATION", BLUR_FADE_MS),
     ]
 }
 
 /// Sets gamescope's properties on the root window of the X display the UI runs on. `false`
 /// when there is no such display.
 pub fn set_atoms(s: &Settings, refresh: u32) -> bool {
-    write_atoms(&atoms(s, refresh))
-}
-
-fn write_atoms(atoms: &[(&'static [u8], u32)]) -> bool {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
     use x11rb::rust_connection::RustConnection;
@@ -219,7 +179,7 @@ fn write_atoms(atoms: &[(&'static [u8], u32)]) -> bool {
         return false;
     };
     let root = conn.setup().roots[screen].root;
-    for &(name, value) in atoms {
+    for (name, value) in atoms(s, refresh) {
         let Some(atom) = conn
             .intern_atom(false, name)
             .ok()
@@ -280,11 +240,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_open_dock_blurs() {
-        assert_eq!((blur_mode(false), blur_mode(true)), (0, BLUR_MODE_COND));
-    }
-
-    #[test]
     fn limits_follow_the_display() {
         assert_eq!(FpsLimit::Off.fps(144), 0);
         assert_eq!(FpsLimit::Fps40.fps(144), 40);
@@ -322,19 +277,5 @@ mod tests {
             (3, FpsLimit::Fps40, Filter::Nis, 20)
         );
         assert_eq!(Filter::Nis as u32, 3);
-    }
-
-    #[test]
-    fn the_blur_atoms_are_set_with_the_game_ones() {
-        let names: Vec<_> = atoms(&Settings::default(), 60)
-            .iter()
-            .map(|a| a.0)
-            .collect();
-        assert!(names.contains(&b"GAMESCOPE_BLUR_MODE".as_slice()));
-        let mode = atoms(&Settings::default(), 60)
-            .iter()
-            .find(|a| a.0 == b"GAMESCOPE_BLUR_MODE")
-            .map(|a| a.1);
-        assert_eq!(mode, Some(0), "no blur while the dock is closed");
     }
 }

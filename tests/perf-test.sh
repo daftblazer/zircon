@@ -2,8 +2,8 @@
 # The performance overlay's readings over a real game: vkcube from a test cart in headless
 # gamescope, the Full level set in the game's saved dock settings before it starts (no gamepad
 # needed). Checks that the frame rate comes live from gamescope, that the system readings are
-# there, that the blur under the panes is asked for, and (with GStreamer and PipeWire) that the
-# bar is drawn: OUTDIR/bar.png. Not checked: the blur itself and the bar over the game's picture
+# there, that nothing asks gamescope for a blur, and (with GStreamer and PipeWire) that the
+# bar is drawn: OUTDIR/bar.png. Not checked: the bar over the game's picture
 # (gamescope's headless screenshots leave overlay windows out, its stream leaves the game out).
 #
 #   tests/perf-test.sh OUTDIR       keeps the logs there
@@ -95,7 +95,7 @@ check "processor load and every thread" grep -Eq "cpu Some\([0-9.]+\).* threads 
 check "memory in use" grep -q "mem Some((" "$L"
 # With nothing to draw the overlay window is no layer at all (opacity 0); with the bar up it is one.
 check "the overlay is a layer while the bar is up (full opacity)" grep -q "_NET_WM_WINDOW_OPACITY.*= 4294967295" "$D/atoms.txt"
-check "blur under the panes is asked for (GAMESCOPE_BLUR_MODE 1)" grep -q "GAMESCOPE_BLUR_MODE.*= 1" "$D/atoms.txt"
+check "nothing asks for a blur (it costs every picture a redraw)" bash -c "! grep -q 'GAMESCOPE_BLUR_MODE.*= 1' '$D/atoms.txt'"
 if [ -s "$D/stream-11.png" ]; then
     magick "$D/stream-11.png" -alpha off "$W/bar.png" 2>/dev/null || cp "$D/stream-11.png" "$W/bar.png"
     rm -f "$D"/stream-*.png

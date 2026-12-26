@@ -7,7 +7,7 @@
 #     the limit off and at 30, which must come out within 10 % of 30;
 #   - the scaling filter and sharpness: the X11 properties on gamescope's root window;
 #   - the performance overlay: the UI's own (no MangoHud): the level steps are checked by the UI's
-#     log lines and the blur atom; that the overlay's pixels are on screen is NOT RUN: see the end
+#     log lines, and that nothing asks for a blur; that the overlay's pixels are on screen is NOT RUN: see the end
 #     of this script for why;
 #   - settings stick: quit, start the same game again (properties set again), another game (the
 #     defaults).
@@ -158,7 +158,7 @@ check "a game starts with the defaults: no limit, linear filter" \
     [ "$(atom a-start GAMESCOPE_FPS_LIMIT)" = 0 ] && [ "$(atom a-start GAMESCOPE_SCALING_FILTER)" = 0 ]
 check "Performance: the UI logged the level steps (FPS, then Normal)" \
     bash -c "grep -q 'dock: performance level 1' '$W/shell.log' && grep -q 'dock: performance level 2' '$W/shell.log'"
-check "the blur under the panes is on (GAMESCOPE_BLUR_MODE is 1)" [ "$(atom a-start GAMESCOPE_BLUR_MODE)" = 1 ]
+check "nothing asks for a blur (it costs every picture a redraw)" [ "$(atom a-start GAMESCOPE_BLUR_MODE)" != 1 ]
 same() { [ -n "$(cat "$W/$1-$2")" ] && [ "$(cat "$W/$1-$2")" = "$(cat "$W/$1-$3")" ] && [ "$(cat "$W/$1-$2")" = "$(cat "$W/$1-$4")" ]; }
 check "no restart: the same running game (its wrapper process) through the changes" same game-pid a-start a-perf2 a-display
 check "in Steam mode (-e) gamescope still shows a window: the game is focused, with no Steam to pick it" [ "$(atom a-start GAMESCOPE_FOCUSED_WINDOW)" -gt 0 ]

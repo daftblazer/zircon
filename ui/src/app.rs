@@ -1016,7 +1016,6 @@ impl App {
         let caps = self.caps();
         self.dock.open_for(slot, settings, caps, self.now);
         console::log("dock open");
-        dock::opened(true, self.caps());
         Task::batch([
             self.refresh_input(),
             Self::input_request(json!({"cmd": "dock", "open": true})),
@@ -1040,7 +1039,6 @@ impl App {
                     self.dock.close();
                     self.dock.closed_at = Some(self.now);
                     console::log("dock close");
-                    dock::opened(false, self.caps());
                     tasks.push(Self::input_request(json!({"cmd": "dock", "open": false})));
                 }
                 Effect::Save(s) => {
@@ -2032,13 +2030,7 @@ impl App {
     /// What the overlay window draws: mouse mode's label and cursor, the dock.
     pub fn overlay_view(&self) -> Element<'_, Message> {
         motion::begin_pass(Win::Overlay);
-        // Under gamescope the game is blurred behind the panes (dock.rs sets the atoms).
-        let look = if self.dock.caps.gamescope {
-            self.look.over_blur()
-        } else {
-            self.look
-        };
-        let cx = self.cx(0, look);
+        let cx = self.cx(0, self.look);
         let cx = Cx {
             win: Win::Overlay,
             u: cx.u * crate::handheld::scale(crate::handheld::DOCK_SCALE),
