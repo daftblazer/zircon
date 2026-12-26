@@ -74,16 +74,28 @@ pub fn describe(l: &Launch) -> String {
     .to_string()
 }
 
+/// The platform Zircon was built for: its games run as they are.
+const OWN: Platform = if cfg!(target_arch = "aarch64") {
+    Platform::LinuxAarch64
+} else {
+    Platform::LinuxX86_64
+};
+
+/// Whether this console has a way to run it.
+fn runs(p: Platform) -> bool {
+    p == OWN || (OWN == Platform::LinuxX86_64 && !p.is_reserved())
+}
+
 /// The entry this console runs: of the entries whose platform it runs (`linux-x86_64`,
-/// `windows-x86_64` through Wine), one for its own platform (`linux-x86_64`) first, then the
+/// `windows-x86_64` through Wine; on a handheld `linux-aarch64` alone), one for [`OWN`] first, then the
 /// rest, each group in manifest order.
 pub fn choose(manifest: &GameManifest) -> Result<Plan, NothingRuns> {
-    let native = |l: &&Launch| l.platform == Platform::LinuxX86_64;
+    let native = |l: &&Launch| l.platform == OWN;
     let entries = manifest.launch.iter().enumerate();
     let order = entries.clone().filter(|(_, l)| native(l));
     let order = order.chain(entries.filter(|(_, l)| !native(l)));
     for (index, l) in order {
-        if !l.platform.is_reserved() {
+        if runs(l.platform) {
             return Ok(Plan {
                 program: Program::from_launch(l),
                 platform: l.platform,

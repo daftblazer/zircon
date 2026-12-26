@@ -36,6 +36,8 @@ use crate::widgets::{self, Cx, El, txt};
 pub enum Message {
     /// The performance overlay's latest readings.
     Perf(Box<crate::perf::Reading>),
+    /// A handheld's battery, volume or brightness changed ([`crate::handheld`]).
+    Handheld,
     /// Something from outside the UI thread: the console, a gamepad, the input service.
     Event(Event),
     /// A key, as the navigation action it stands for.
@@ -392,6 +394,9 @@ enum QuitFade {
 
 impl App {
     pub fn new(opts: Options, handle: Handle) -> (App, Task<Message>) {
+        // The walker starts the app over and over: each time as the status file says.
+        #[cfg(feature = "walk")]
+        crate::handheld::forget();
         let now = Instant::now();
         let mut app = App {
             handle,
@@ -587,6 +592,8 @@ impl App {
             self.touched = self.now;
         }
         let task = match message {
+            // The drawing asks for the latest state itself.
+            Message::Handheld => Task::none(),
             Message::Perf(r) => {
                 // For tests (tests/perf-test.sh): what the overlay would show, one line each.
                 if std::env::var_os("ZIRCON_PERF_LOG").is_some() {
@@ -956,6 +963,7 @@ impl App {
             mouse: self.mouse_on,
             video: self.ctx.video,
             pads: self.ctx.pad_count(),
+            handheld: crate::handheld::now(),
         }
     }
 
@@ -1060,6 +1068,7 @@ impl App {
                     self.handle.act("menu", "");
                     tasks.push(self.act("open-saves", ""));
                 }
+                Effect::Handheld { what, by } => crate::handheld::ask(what, by),
                 Effect::Reset => tasks.push(self.act("reset", "")),
                 Effect::Quit => tasks.push(self.act("quit", "")),
             }
@@ -1698,6 +1707,7 @@ impl App {
                         mouse: self.mouse_on,
                         video: self.ctx.video,
                         pads: self.ctx.pad_count(),
+                        handheld: crate::handheld::now(),
                     };
                     self.dock.nav(action, &f, now)
                 };
@@ -1987,7 +1997,13 @@ impl App {
         match scene {
             Scene::None => crate::widgets::layers(vec![]),
             Scene::Boot(s) => s.view(cx, c),
-            Scene::Insert(s) => s.view(cx, c, &self.imgs, &self.memory),
+            Scene::Insert(s) => {
+                let cx = Cx {
+                    u: cx.u * crate::handheld::scale(crate::handheld::HOME_SCALE),
+                    ..*cx
+                };
+                s.view(&cx, c, &self.imgs, &self.memory)
+            }
             Scene::Loading(s) => s.view(cx, c, &self.imgs),
             Scene::CardOut(s) => s.view(cx, c),
             Scene::Saves(s) => s.view(cx, c, &self.imgs),
@@ -2020,9 +2036,11 @@ impl App {
         } else {
             self.look
         };
+        let cx = self.cx(0, look);
         let cx = Cx {
             win: Win::Overlay,
-            ..self.cx(0, look)
+            u: cx.u * crate::handheld::scale(crate::handheld::DOCK_SCALE),
+            ..cx
         };
         let pointer = self.mouse_on.then_some(self.pointer);
         let head = overlay::Head {
@@ -2423,6 +2441,9 @@ impl App {
         // has its own numbers).
         if self.perf_level() > 0 && !self.opts.walk {
             subs.push(Subscription::run(crate::perf::stream));
+        }
+        if crate::handheld::dir().is_some() {
+            subs.push(Subscription::run(crate::handheld::stream));
         }
         Subscription::batch(subs)
     }

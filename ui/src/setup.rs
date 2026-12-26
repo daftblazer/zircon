@@ -133,6 +133,7 @@ pub fn console_config(
     let run_dir = p.run_dir.unwrap_or_else(zircon_launch::dirs::run_dir);
     let mut game_config = GameConfig::default();
     game_config.display.fullscreen = !p.windowed;
+    game_config.device.handheld = crate::handheld::dir().is_some();
     ConsoleConfig {
         players_dirs: if p.players.is_empty() {
             zircon_console::players::default_dirs(&data_dir)
@@ -143,6 +144,7 @@ pub fn console_config(
         run_dir,
         game_config,
         wait_for_window: true,
+        in_place: crate::handheld::dir().is_some(),
         cache_dir: zircon_launch::dirs::cache_dir(),
         system: if p.appliance {
             appliance_system()

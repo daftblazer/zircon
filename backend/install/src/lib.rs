@@ -270,6 +270,10 @@ fn copy_files(
 pub fn make_executable(game_dir: &Path, exec: &str) -> io::Result<()> {
     let p = game_dir.join(exec);
     let mut perm = fs::metadata(&p)?.permissions();
+    // A handheld's game lies on a read-only filesystem: nothing to change, nothing to fail.
+    if perm.mode() & 0o111 == 0o111 {
+        return Ok(());
+    }
     perm.set_mode(perm.mode() | 0o111);
     fs::set_permissions(&p, perm)
 }

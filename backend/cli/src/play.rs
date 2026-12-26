@@ -92,6 +92,7 @@ pub async fn play(a: PlayArgs) -> Result<bool> {
         run_dir: a.run_dir.unwrap_or_else(crate::default_run_dir),
         game_config,
         wait_for_window: false,
+        in_place: false,
         cache_dir: zircon_launch::dirs::cache_dir(),
         system: match &a.system_info {
             Some(f) => Some(zircon_console::SystemSetup {

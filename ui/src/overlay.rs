@@ -36,6 +36,8 @@ pub struct Facts<'a> {
     pub video: bool,
     /// How many pads are connected (the Controllers row says).
     pub pads: usize,
+    /// A handheld's battery, volume and brightness.
+    pub handheld: Option<crate::handheld::State>,
 }
 
 /// One row of the panel's list, or one row of its Display page.
@@ -65,6 +67,11 @@ pub enum Effect {
     /// The full screens take over for Controllers: the game is paused while they are up.
     Controls,
     Saves,
+    /// A handheld's volume or brightness, so many steps up or down.
+    Handheld {
+        what: &'static str,
+        by: i32,
+    },
     Reset,
     Quit,
 }
@@ -198,9 +205,22 @@ impl Dock {
                 mouse_why,
             ),
         ];
+        // A handheld's own knobs come first. Its panel is drawn larger and holds fewer rows: it has
+        // one gamepad and a touch screen, and Reset is Quit and Play.
+        if let Some(h) = f.handheld {
+            list.retain(|e| !matches!(e.id, "controls" | "mouse"));
+            let percent = |v: u8| format!("{v} %");
+            list.insert(
+                0,
+                Self::entry("brightness", "Brightness", percent(h.brightness), ""),
+            );
+            list.insert(0, Self::entry("sound", "Volume", percent(h.volume), ""));
+        }
         if !f.video {
             list.push(Self::entry("saves", "Saves", String::new(), ""));
-            list.push(Self::entry("reset", "Reset game", String::new(), ""));
+            if f.handheld.is_none() {
+                list.push(Self::entry("reset", "Reset game", String::new(), ""));
+            }
         }
         list.push(Self::entry("quit", "Quit game", String::new(), ""));
         list
@@ -289,6 +309,22 @@ impl Dock {
                 self.close();
                 return vec![Effect::Closed];
             }
+            "left" | "right" | "accept"
+                if matches!(items[self.index].id, "sound" | "brightness") =>
+            {
+                let h = f.handheld.unwrap_or_default();
+                let (what, now) = match items[self.index].id {
+                    "sound" => ("volume", h.volume),
+                    _ => ("brightness", h.brightness),
+                };
+                // A goes up too, and from the top back to the bottom.
+                let by = match action {
+                    "left" => -1,
+                    "accept" if now >= 100 => -20,
+                    _ => 1,
+                };
+                return vec![Effect::Handheld { what, by }];
+            }
             "accept" => return self.activate(&items[self.index], f),
             _ => {}
         }
@@ -370,8 +406,8 @@ impl Dock {
             let items = self.items(f);
             let label = items.get(self.index).map_or("", |r| r.label.as_str());
             format!(
-                "list#{}:{label}:{:?}:{}",
-                self.index, self.settings, f.mouse
+                "list#{}:{label}:{:?}:{}:{:?}",
+                self.index, self.settings, f.mouse, f.handheld
             )
         }
     }
@@ -392,6 +428,15 @@ pub struct Head<'a> {
     pub saves_to: &'a str,
     /// The game's art (its disc label), once it is loaded.
     pub art: Option<iced::widget::image::Handle>,
+}
+
+/// The battery with or without the charging bolt.
+pub fn battery_icon(h: Option<crate::handheld::State>) -> &'static str {
+    if h.is_some_and(|h| h.charging) {
+        "charging"
+    } else {
+        "battery"
+    }
 }
 
 /// The overlay's whole picture: mouse mode's label and cursor, the dock. Transparent elsewhere.
@@ -563,8 +608,10 @@ pub fn dock_progress(cx: &Cx, dock: &Dock) -> f32 {
 /// Display page slide past each other inside it.
 fn dock_view<'a>(cx: &Cx, dock: &Dock, f: &Facts, head: &Head, shown: f32) -> El<'a> {
     let (u, t) = (cx.u, &cx.look);
-    let (pw, ph) = (PANEL_W * u, cx.h - 112.0 * u);
-    let (px, py) = (cx.w - 56.0 * u - pw, 56.0 * u);
+    // The larger rows of a handheld need the panel's height.
+    let margin = if f.handheld.is_some() { 16.0 } else { 56.0 } * u;
+    let (pw, ph) = (PANEL_W * u, cx.h - 2.0 * margin);
+    let (px, py) = (cx.w - margin - pw, margin);
     // The page: 0 the list, 1 the Display page.
     let page = motion::track(
         cx.win,
@@ -606,7 +653,7 @@ fn dock_view<'a>(cx: &Cx, dock: &Dock, f: &Facts, head: &Head, shown: f32) -> El
         .height(ph)
         .clip(true);
     // Arriving: from the right edge of the screen; the tint comes with it.
-    let dx = (1.0 - shown) * (pw + 56.0 * u);
+    let dx = (1.0 - shown) * (pw + margin);
     let pcx = Cx {
         look: cx.look.faded((shown * 2.0).min(1.0)),
         ..*cx
@@ -797,7 +844,21 @@ fn list_page<'a>(cx: &Cx, dock: &Dock, f: &Facts, head: &Head, pw: f32, ph: f32)
         40.0 * u,
         txt(clock, 28.0 * u, t.text),
     ));
-    if !head.saves_to.is_empty() {
+    if let Some(b) = f.handheld.and_then(|h| h.battery) {
+        let s = format!("{b} %");
+        let w = text_width(&s, 25.0 * u);
+        p.push(at(
+            pw - 36.0 * u - w,
+            88.0 * u,
+            txt(s, 25.0 * u, t.text_dim),
+        ));
+        p.push(at(
+            pw - 36.0 * u - w - 40.0 * u,
+            89.0 * u,
+            icon(battery_icon(f.handheld), 32.0 * u, t.text_dim),
+        ));
+    }
+    if !head.saves_to.is_empty() && f.handheld.is_none() {
         p.push(at(144.0 * u, 92.0 * u, icon("card", 28.0 * u, t.text_dim)));
         p.push(at(
             180.0 * u,
@@ -873,7 +934,11 @@ fn list_page<'a>(cx: &Cx, dock: &Dock, f: &Facts, head: &Head, pw: f32, ph: f32)
         pw,
         ph,
         foot_y,
-        &[("A", "Change"), ("B", "Close")],
+        if matches!(items[idx].id, "sound" | "brightness") {
+            &[("\u{2190}\u{2192}", "Change"), ("B", "Close")]
+        } else {
+            &[("A", "Change"), ("B", "Close")]
+        },
     );
     layers_sized(pw, ph, p)
 }
@@ -927,6 +992,34 @@ mod tests {
         let mut v = facts(Some("g"));
         v.video = true;
         assert_eq!(d.items(&v).len(), 5);
+    }
+
+    #[test]
+    fn a_handheld_has_volume_and_brightness_first() {
+        let mut d = open(GS);
+        let mut f = facts(Some("g"));
+        f.handheld = Some(crate::handheld::State {
+            battery: Some(97),
+            charging: false,
+            volume: 40,
+            brightness: 50,
+        });
+        let ids: Vec<_> = d.items(&f).iter().map(|e| e.id).collect();
+        assert_eq!(
+            ids,
+            ["sound", "brightness", "display", "perf", "saves", "quit"]
+        );
+        let now = Instant::now();
+        let step = |what, by| vec![Effect::Handheld { what, by }];
+        assert_eq!(d.nav("right", &f, now), step("volume", 1));
+        assert_eq!(d.nav("accept", &f, now), step("volume", 1));
+        f.handheld.as_mut().unwrap().volume = 100;
+        assert_eq!(d.nav("accept", &f, now), step("volume", -20));
+        d.nav("down", &f, now);
+        assert_eq!(d.nav("left", &f, now), step("brightness", -1));
+        d.nav("down", &f, now);
+        assert!(d.nav("left", &f, now).is_empty());
+        assert!(d.open);
     }
 
     #[test]

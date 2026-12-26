@@ -31,7 +31,13 @@ fn ms_since(now: Instant, at: Instant) -> f32 {
 static WARM_FRAMES: AtomicU32 = AtomicU32::new(3);
 
 /// The Start menu's rows above its bottom buttons.
-const ROWS: usize = 4;
+fn row_count() -> usize {
+    if crate::handheld::dir().is_some() {
+        2
+    } else {
+        4
+    }
+}
 
 /// How far the disc's pane rises while it arrives, in units.
 const ARRIVE_RISE: f32 = 36.0;
@@ -46,7 +52,7 @@ pub struct Insert {
     /// The last disc that was in the drive.
     seen: RefCell<Option<Seen>>,
     pub menu_open: bool,
-    /// The Start menu's focus: the rows (`ROWS` of them), then the bottom buttons.
+    /// The Start menu's focus: the rows ([`row_count`] of them), then the bottom buttons.
     pub current: usize,
     /// The focus the menu had when it closed (it is drawn so while it leaves).
     exit_focus: usize,
@@ -95,7 +101,7 @@ impl Insert {
 
     fn rows(c: &Ctx) -> Vec<Entry> {
         let pads = c.pad_count();
-        vec![
+        let mut rows = vec![
             Entry {
                 label: "Settings",
                 icon: "gear",
@@ -125,7 +131,12 @@ impl Insert {
                 act: "eject-disc",
                 detail: String::new(),
             },
-        ]
+        ];
+        // One gamepad, built in, and no disc.
+        if crate::handheld::dir().is_some() {
+            rows.retain(|e| !matches!(e.act, "open-controls" | "eject-disc"));
+        }
+        rows
     }
 
     fn bottoms(c: &Ctx) -> Vec<Entry> {
@@ -135,7 +146,12 @@ impl Insert {
             act,
             detail: String::new(),
         };
-        if c.appliance {
+        if crate::handheld::dir().is_some() {
+            vec![
+                e("Sleep", "display", "sleep"),
+                e("Power off", "power", "poweroff"),
+            ]
+        } else if c.appliance {
             vec![
                 e("Restart", "restart", "restart"),
                 e("Power off", "power", "poweroff"),
@@ -237,33 +253,37 @@ impl Insert {
         let bottoms = Self::bottoms(c).len();
         match action {
             "up" => {
-                self.current = if self.current >= ROWS {
-                    ROWS - 1
+                self.current = if self.current >= row_count() {
+                    row_count() - 1
                 } else if self.current == 0 {
-                    ROWS
+                    row_count()
                 } else {
                     self.current - 1
                 }
             }
             "down" => {
-                self.current = if self.current == ROWS - 1 {
-                    ROWS
-                } else if self.current >= ROWS {
+                self.current = if self.current == row_count() - 1 {
+                    row_count()
+                } else if self.current >= row_count() {
                     0
                 } else {
                     self.current + 1
                 }
             }
             "left" | "right" => {
-                if self.current >= ROWS && bottoms == 2 {
-                    self.current = if self.current == ROWS { ROWS + 1 } else { ROWS };
+                if self.current >= row_count() && bottoms == 2 {
+                    self.current = if self.current == row_count() {
+                        row_count() + 1
+                    } else {
+                        row_count()
+                    };
                 }
             }
             "accept" => {
-                let e = if self.current < ROWS {
+                let e = if self.current < row_count() {
                     Self::rows(c).into_iter().nth(self.current)
                 } else {
-                    Self::bottoms(c).into_iter().nth(self.current - ROWS)
+                    Self::bottoms(c).into_iter().nth(self.current - row_count())
                 };
                 if let Some(e) = e {
                     if e.act != "restart" && e.act != "poweroff" {
@@ -283,6 +303,12 @@ impl Insert {
         // Everything but the Start menu steps back while the menu is open.
         let home_op = 1.0 - 0.5 * menu_op;
         let hl = t.faded(home_op);
+        // The hints' distance from the bottom: drawn larger on a handheld, they would reach Play.
+        let foot = if crate::handheld::dir().is_some() {
+            40.0
+        } else {
+            96.0
+        };
         let disc = Self::disc(c);
         let start_t = match (self.starting, memory.start_at) {
             (true, Some(at)) => ms_since(cx.now, at),
@@ -337,17 +363,22 @@ impl Insert {
                     ));
                 }
                 // The gem, the line and the one quiet sentence under it.
+                let empty = if crate::handheld::dir().is_some() {
+                    ("No game yet", "Games come from your Zircon console")
+                } else {
+                    ("Insert a disc", "A game starts when its disc goes in")
+                };
                 let glow = gem_breath(cx);
                 let (gem, w) = visuals::gem_glow(&hcx, cx.bg_id + 1, 250.0 * u, glow);
                 l.push(at((cx.w - w) / 2.0, cx.h / 2.0 - 70.0 * u - w / 2.0, gem));
                 l.push(at_top_center(
                     cx.h / 2.0 + 85.0 * u,
-                    txt("Insert a disc", 60.0 * u, hl.text),
+                    txt(empty.0, 60.0 * u, hl.text),
                 ));
                 if c.problem.is_empty() {
                     l.push(at_top_center(
                         cx.h / 2.0 + 168.0 * u,
-                        txt("A game starts when its disc goes in", 30.0 * u, hl.text_dim),
+                        txt(empty.1, 30.0 * u, hl.text_dim),
                     ));
                 } else {
                     // One clear message about the disc that was in, until it's removed.
@@ -379,7 +410,7 @@ impl Insert {
                 }
                 if !self.menu_open {
                     l.push(at_top_center(
-                        cx.h - 96.0 * u - 64.0 * u,
+                        cx.h - foot * u - 64.0 * u,
                         hint_pill(&hcx, &[("\u{2261}", "Menu")], Over::Lattice),
                     ));
                 }
@@ -424,7 +455,7 @@ impl Insert {
                     let pl = hl.faded(self.prompt_fade.value(cx.now));
                     let pcx = Cx { look: pl, ..*cx };
                     l.push(at_top_center(
-                        cx.h - 96.0 * u - 64.0 * u,
+                        cx.h - foot * u - 64.0 * u,
                         hint_pill(
                             &pcx,
                             if d.wanted.is_some() {
@@ -482,7 +513,7 @@ impl Insert {
         } else {
             self.exit_focus
         };
-        let list = if focus < ROWS {
+        let list = if focus < row_count() {
             let st = ListState::keyed(cx, "start-menu", focus, true);
             menu_list(cx, &rows, &st, inner)
         } else {
@@ -493,7 +524,7 @@ impl Insert {
         let bw = (inner - (n - 1.0) * gap) / n;
         let mut brow = row![].spacing(gap);
         for (i, e) in bottoms.iter().enumerate() {
-            let lit = focus == ROWS + i;
+            let lit = focus == row_count() + i;
             brow = brow.push(button(cx, bw, e.label, lit));
         }
         let head_h = 110.0 * u;

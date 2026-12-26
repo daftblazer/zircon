@@ -345,6 +345,15 @@ fn icon_path(kind: &str) -> &'static str {
         "drive" => {
             "M4 14.5h16v4.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z M4 14.5L6.6 6.8a1 1 0 0 1 .95-.7h8.9a1 1 0 0 1 .95.7L20 14.5 M16.5 17.3h.01 M13.5 17.3h.01"
         }
+        "brightness" => {
+            "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M12 2.5v2.5 M12 19v2.5 M2.5 12H5 M19 12h2.5 M5.3 5.3l1.8 1.8 M16.9 16.9l1.8 1.8 M5.3 18.7l1.8-1.8 M16.9 7.1l1.8-1.8"
+        }
+        "battery" => {
+            "M4.5 7.5h13a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 3 15V9a1.5 1.5 0 0 1 1.5-1.5Z M21.5 10.5v3 M6.5 10.8v2.4 M10 10.8v2.4 M13.5 10.8v2.4"
+        }
+        "charging" => {
+            "M4.5 7.5h13a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 3 15V9a1.5 1.5 0 0 1 1.5-1.5Z M21.5 10.5v3 M11.8 8.8L8.8 12.3h4.4l-3 3.4"
+        }
         "sound" => "M4 9.5h3.5L12 6v12l-4.5-3.5H4Z M15.5 9a4 4 0 0 1 0 6 M18.3 6.5a8 8 0 0 1 0 11",
         "update" => {
             "M12 20.5a8.5 8.5 0 1 1 0-17 8.5 8.5 0 0 1 0 17Z M12 16V8 M8.5 11.5L12 8l3.5 3.5"
@@ -657,6 +666,19 @@ fn pill_content<'a>(
 ) -> (f32, Vec<(f32, f32, El<'a>)>) {
     let (u, t) = (cx.u, &cx.look);
     let mut parts: Vec<(f32, f32, El<'a>)> = Vec::new();
+    // A handheld has no memory cards: its battery is what the pill is for.
+    if let Some(h) = crate::handheld::now() {
+        let kind = crate::overlay::battery_icon(Some(h));
+        parts.push((36.0 * u, 14.0 * u, icon(kind, 36.0 * u, t.text)));
+        let s = h.battery.map_or("?".into(), |b| format!("{b} %"));
+        parts.push((
+            text_width(&s, 28.0 * u),
+            24.0 * u,
+            txt(s, 28.0 * u, t.text_pill).into(),
+        ));
+        let w = parts.iter().map(|(w, g, _)| w + g).sum::<f32>();
+        return (w, parts);
+    }
     let ic_color = if card.is_some() { t.text } else { t.text_dim };
     parts.push((36.0 * u, 14.0 * u, icon("card", 36.0 * u, ic_color)));
     match card {

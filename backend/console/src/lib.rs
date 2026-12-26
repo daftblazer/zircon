@@ -46,6 +46,9 @@ pub struct ConsoleConfig {
     /// Plain games count as started when their first window maps (the shell, which owns the
     /// screen), not when they are spawned (the text console: games there may have none).
     pub wait_for_window: bool,
+    /// A handheld: its game lies ready to play in the medium's `game/` folder, so nothing is
+    /// installed.
+    pub in_place: bool,
     /// `$XDG_CACHE_HOME/zircon`: each title's cache dir (`<cache>/<game-id>`), never synced.
     pub cache_dir: PathBuf,
     /// The appliance's system updates; `None` everywhere else.
@@ -1843,6 +1846,11 @@ impl Console {
 
         let plan = zircon_launch::choose(manifest).map_err(|e| e.to_string())?;
 
+        if self.cfg.in_place {
+            let game_dir = m.root.join("game");
+            return self.start_installed(m, manifest, plan, &game_dir).await;
+        }
+
         // Installed from this very disc already? Then it starts at once; otherwise it is
         // (re)installed first, with progress, and `install_tick` comes back here.
         let (root, mf, platform) = (m.root.clone(), manifest.clone(), plan.platform);
@@ -1873,7 +1881,18 @@ impl Console {
             return Ok(None);
         }
         let game_dir = installs.game_dir(&manifest.id.save_folder());
-        if let Err(e) = zircon_install::make_executable(&game_dir, &plan.program.exec)
+        self.start_installed(m, manifest, plan, &game_dir).await
+    }
+
+    /// Starts the game whose files are ready in `game_dir`.
+    async fn start_installed(
+        &mut self,
+        m: &Medium,
+        manifest: &GameManifest,
+        plan: zircon_launch::Plan,
+        game_dir: &Path,
+    ) -> Result<Option<Game>, String> {
+        if let Err(e) = zircon_install::make_executable(game_dir, &plan.program.exec)
             && !plan.program.windows
         {
             return Err(format!("This game's program can't be started: {e}"));
@@ -1923,7 +1942,7 @@ impl Console {
             title: manifest.title.clone(),
             video: false,
         };
-        self.launch(m, title, &game_dir, launch).await.map(Some)
+        self.launch(m, title, game_dir, launch).await.map(Some)
     }
 
     /// A disc an external player plays, recognised by its files (see [`players`]); its resume
@@ -3646,6 +3665,7 @@ mod disc_tests {
             run_dir: dir.path().join("run"),
             game_config: Default::default(),
             wait_for_window: false,
+            in_place: false,
             cache_dir: dir.path().join("cache"),
             system: None,
             debug: None,

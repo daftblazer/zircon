@@ -173,6 +173,11 @@ impl Handle {
     pub fn act(&self, name: &str, arg: &str) {
         log(&format!("act {name} {arg}"));
         ACTS.fetch_add(1, Ordering::Relaxed);
+        // A handheld's system does both, and ends or stops the game first.
+        if crate::handheld::dir().is_some() && matches!(name, "poweroff" | "sleep") {
+            crate::handheld::ask(if name == "sleep" { "sleep" } else { "off" }, 0);
+            return;
+        }
         if name == "poweroff" || name == "restart" {
             // On the appliance: through logind, so the console still saves the game first
             // (power::watch). Elsewhere Power off is Exit, and the app quits.

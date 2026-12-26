@@ -107,6 +107,29 @@ impl Settings {
     }
 
     fn entries(&self, c: &Ctx) -> Vec<Entry> {
+        let mut list = self.all_entries(c);
+        // A handheld has one screen, one gamepad and one game; the system under Zircon sets its
+        // clock and its volume, and brings its updates.
+        if crate::handheld::dir().is_some() {
+            list.retain(|e| {
+                !matches!(
+                    e.act,
+                    "open-display"
+                        | "open-sound"
+                        | "open-controls"
+                        | "open-storage"
+                        | "startup-disc"
+                        | "internal-saves"
+                        | "pin-set"
+                        | "pin-change"
+                        | "pin-off"
+                ) && !matches!(e.page, Some("timezone" | "updates"))
+            });
+        }
+        list
+    }
+
+    fn all_entries(&self, c: &Ctx) -> Vec<Entry> {
         let info = &c.settings;
         let appearance = name_of(&APPEARANCES, &info.appearance);
         let accent = ACCENTS
@@ -334,7 +357,11 @@ impl Settings {
                     "System",
                     "gear",
                     "\u{203a}",
-                    "Language, time zone, start-up, saves, storage.",
+                    if crate::handheld::dir().is_some() {
+                        "Language, saves."
+                    } else {
+                        "Language, time zone, start-up, saves, storage."
+                    },
                 )
                 .page("system"),
                 entry("Updates", "update", "\u{203a}", &format!("{policy}.")).page("updates"),

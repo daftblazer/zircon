@@ -46,7 +46,8 @@ when a card was in the last time the console ran, the game waits up to 15 s for 
 
 Zircon runs the entries of the platforms it has (`backend/launch/src/plan.rs`): an entry for its
 own platform first (`linux-x86_64`, run directly on the host), then `windows-x86_64` (in Zircon's
-own Wine); each group in manifest order. `linux-aarch64` and `linux-riscv64` never run here. When no entry can run, the
+own Wine); each group in manifest order. `linux-aarch64` and `linux-riscv64` never run here. A
+Zircon built for ARM (a handheld, below) runs `linux-aarch64` entries and nothing else. When no entry can run, the
 screen says what the disc offers ("This console can't run this disc. It offers: Linux aarch64").
 
 The working directory is the folder holding the program, inside the installed game folder.
@@ -554,6 +555,21 @@ not checked there (gamescope hands out no screenshots under `-e`).
 Plain games send no `ready`. Without the wait the Playing screen would be empty for a minute while
 Wine copies and updates a prefix, so the shell stays on Loading until the game's window exists.
 
+## On a handheld
+
+The same interface runs on a handheld that starts straight into the one game it holds.
+`ZIRCON_HANDHELD` names a folder the handheld's system shares with it (`ui/src/handheld.rs`):
+
+- `status`: one `name value` per line, replaced as a whole: `battery`, `volume`, `brightness` in
+  percent, `charging` 0 or 1.
+- `ask`: a pipe Zircon writes lines to: `volume <steps>` and `brightness <steps>` (negative: less),
+  `sleep 0`, `off 0`. The system does it and the next `status` says so.
+
+With it set, the quick dock starts with Volume and Brightness (Left and Right change them) and has
+no Controllers row, its head and the home screen's pill show the battery instead of the card, the
+home screen offers Sleep and Power off, and the game is played where it lies: the medium's `game/`
+folder is used as it is, nothing is installed. Saves go to internal memory.
+
 ## Folders
 
 | Folder | What |
@@ -564,6 +580,6 @@ Wine copies and updates a prefix, so the shell stays on Loading until the game's
 
 ## Environment variables
 
-Zircon's own are `ZIRCON_*`: `ZIRCON_SESSION` (set in a plain game's environment to find its
+Zircon's own are `ZIRCON_*`: `ZIRCON_HANDHELD` ("On a handheld", above), `ZIRCON_SESSION` (set in a plain game's environment to find its
 processes), `ZIRCON_WINE` and `ZIRCON_WINE_PREFIX` (the Wine tree and the template prefix; defaults `/usr/lib/zircon/wine` and `/usr/lib/zircon/wine-prefix`), and the test hooks `ZIRCON_TEST_LOOP_ONLY`, `ZIRCON_TEST_LOOP_AS_DISC`
 and `ZIRCON_TEST_DISC_MBPS` (never set outside tests). `NOVADISC_PROTOCOL` is the console protocol's.

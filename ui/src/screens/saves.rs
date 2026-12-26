@@ -168,6 +168,15 @@ impl Saves {
         self.place == c.places.len()
     }
 
+    /// The last row at the side: Format a drive, after the places. A handheld takes no drives.
+    fn last_place(c: &Ctx) -> usize {
+        if crate::handheld::dir().is_some() {
+            c.places.len().saturating_sub(1)
+        } else {
+            c.places.len()
+        }
+    }
+
     fn cur_place<'c>(&self, c: &'c Ctx) -> Option<&'c PlaceSaves> {
         c.places.get(self.place)
     }
@@ -202,8 +211,8 @@ impl Saves {
             .collect();
         if self.seen_places.as_ref() != Some(&tags) {
             if self.seen_places.is_some() || !c.places.is_empty() {
-                if self.place > c.places.len() {
-                    self.place = c.places.len();
+                if self.place > Self::last_place(c) {
+                    self.place = Self::last_place(c);
                 }
                 if let Some(p) = self.cur_place(c)
                     && self.save >= p.saves.len()
@@ -371,7 +380,7 @@ impl Saves {
     pub fn nav(&mut self, c: &Ctx, now: Instant, action: &str, out: &mut Acts) {
         self.sync(c);
         if self.step == Step::Browse {
-            let n_places = c.places.len();
+            let n_places = Self::last_place(c);
             if action == "left" && self.place > 0 {
                 self.place -= 1;
                 self.save = 0;
@@ -503,8 +512,15 @@ impl Saves {
                 }
             })
             .collect();
-        side.push(Row::new("Format a drive").icon("gear"));
-        let cursor = ListState::keyed(cx, "saves-side", self.place.min(side.len() - 1), true);
+        if crate::handheld::dir().is_none() {
+            side.push(Row::new("Format a drive").icon("gear"));
+        }
+        let cursor = ListState::keyed(
+            cx,
+            "saves-side",
+            self.place.min(side.len().saturating_sub(1)),
+            true,
+        );
 
         // The pane: the focused place's games as tall rows, or the drives.
         let mut body: Vec<(String, f32, El)> = Vec::new();

@@ -7,6 +7,7 @@ mod dock;
 mod frames;
 mod gamepad;
 mod gfx;
+mod handheld;
 mod images;
 mod input_link;
 mod motion;
