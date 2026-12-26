@@ -57,6 +57,9 @@ fn command(game: &Game, saves: &Path) -> Command {
         // Compiled shaders: gamescope's own take 17 s to make again.
         .env("XDG_CACHE_HOME", saves.join("cache"))
         .stdin(Stdio::null());
+    if let Some(zone) = crate::clock::zone() {
+        c.env("TZ", zone);
+    }
     c
 }
 

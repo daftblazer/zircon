@@ -122,7 +122,7 @@ pub fn lines(picture_at: Option<(f64, f64)>, left: u64) -> Vec<String> {
         format!("battery: {}", battery_line()),
         format!("hottest: {hot}"),
         String::new(),
-        "Tap the power button to switch off.".into(),
+        "Tap the power button to sleep, hold it to switch off.".into(),
         format!("Switches itself off in {}:{:02}.", left / 60, left % 60),
     ]
 }

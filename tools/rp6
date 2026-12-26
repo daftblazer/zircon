@@ -10,6 +10,7 @@
   rp6 guard IMAGE INITRD CMDLINE     has it start if the running one crashes
   rp6 reboot [bootloader] | off | stall
   rp6 screen off | on            Shard's picture leaves the screen to another program | comes back
+  rp6 sleep [SECONDS]            sleeps, so many seconds at most
   rp6 game on | off              starts the card's game | ends it, Shard's picture comes back
 Port: /dev/shard (tools/70-shard.rules), or SHARD_PORT.
 """
@@ -20,6 +21,15 @@ PORT = os.environ.get("SHARD_PORT", "/dev/shard")
 
 class Gone(Exception):
     pass
+
+
+def zone():
+    """The PC's time zone as a rule: the last line of its zone file."""
+    try:
+        with open("/etc/localtime", "rb") as f:
+            return f.read().rstrip(b"\n").rsplit(b"\n", 1)[-1].decode("ascii")
+    except (OSError, ValueError):
+        return ""
 
 
 class Link:
@@ -36,6 +46,9 @@ class Link:
         end = time.time() + 7
         while self.line(end) != word:
             pass
+        # The device can't know the time by itself. An older Shard answers that it doesn't understand.
+        self.send(f"time {int(time.time())} {zone()}\n".encode())
+        self.line(time.time() + 7)
 
     def send(self, data):
         view, end = memoryview(data), time.time() + 20
@@ -141,7 +154,7 @@ def main(a):
         if len(a) > 2:
             l.put(a[2].encode(), 0o644, "/tmp/cmdline")
         print(l.ask(cmd))
-    elif cmd in ("reboot", "off", "stall", "screen", "game"):
+    elif cmd in ("reboot", "off", "stall", "screen", "game", "sleep"):
         print(Link().ask(" ".join([cmd] + a)))
     else:
         sys.exit(__doc__)

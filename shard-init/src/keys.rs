@@ -15,9 +15,14 @@ const HOME: u16 = 0x13c;
 /// A held button repeats after the first, then every second time span.
 const HOLD: [Duration; 2] = [Duration::from_millis(400), Duration::from_millis(100)];
 
+const POWER_LONG: Duration = Duration::from_millis(1500);
+
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Press {
+    /// Pressed and let go.
     Power,
+    /// Held for a while.
+    PowerLong,
     /// One step up or down.
     Volume(i32),
     Brightness(i32),
@@ -28,6 +33,7 @@ pub enum Press {
 struct Meaning {
     home: bool,
     held: Option<(u16, Instant)>,
+    power_since: Option<Instant>,
 }
 
 impl Meaning {
@@ -39,7 +45,9 @@ impl Meaning {
     fn key(&mut self, code: u16, down: bool, now: Instant) -> Option<Press> {
         match code {
             HOME => self.home = down,
-            POWER if down => return Some(Press::Power),
+            POWER if down => self.power_since = Some(now),
+            // Nothing if it was held: that has been told already.
+            POWER => return self.power_since.take().map(|_| Press::Power),
             VOLUME_UP | VOLUME_DOWN if down => {
                 self.held = Some((code, now + HOLD[0]));
                 return Some(self.step(code));
@@ -51,6 +59,10 @@ impl Meaning {
     }
 
     fn repeat(&mut self, now: Instant) -> Option<Press> {
+        if self.power_since.is_some_and(|t| now - t >= POWER_LONG) {
+            self.power_since = None;
+            return Some(Press::PowerLong);
+        }
         let (code, _) = self.held.filter(|h| now >= h.1)?;
         self.held = Some((code, now + HOLD[1]));
         Some(self.step(code))
@@ -80,6 +92,21 @@ fn is_pushed(value: i32, reach: i32) -> bool {
 }
 
 impl Keys {
+    /// Whether the power button went down or up since the last look; everything else is dropped. The press counts as used.
+    pub fn power_pressed(&mut self) -> bool {
+        let used = self.presses().iter().any(|p| matches!(p, Press::Power | Press::PowerLong)) || self.meaning.power_since.is_some();
+        self.meaning.power_since = None;
+        used
+    }
+
+    pub fn forget_power(&mut self) {
+        self.meaning.power_since = None;
+    }
+
+    pub fn touch(&mut self) {
+        self.touched = Some(Instant::now());
+    }
+
     /// When a button, stick or trigger was last used, as far as `presses` has seen.
     pub fn touched(&self) -> Option<Instant> {
         if self.pushed.is_empty() { self.touched } else { Some(Instant::now()) }
@@ -141,8 +168,11 @@ mod tests {
         m.key(VOLUME_DOWN, false, t);
         m.key(HOME, false, t);
         assert_eq!(m.key(VOLUME_DOWN, true, t), Some(Press::Volume(-1)));
-        assert_eq!(m.key(POWER, true, t), Some(Press::Power));
-        assert_eq!(m.key(POWER, false, t), None);
+        assert_eq!(m.key(POWER, true, t), None);
+        assert_eq!(m.key(POWER, false, t), Some(Press::Power));
+        m.key(POWER, true, t);
+        assert_eq!(m.repeat(t + POWER_LONG), Some(Press::PowerLong));
+        assert_eq!(m.key(POWER, false, t + POWER_LONG), None);
     }
 
     #[test]

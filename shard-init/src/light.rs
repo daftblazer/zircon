@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::rest::Light;
 
+const FILE: &str = "/saves/shard/brightness.txt";
 const STEPS: i64 = 16;
 /// A quarter of the full light: comfortable indoors.
 pub const AT_START: i64 = 8;
@@ -50,9 +51,19 @@ pub fn set(to: i64) -> bool {
     device().is_some_and(|(dir, max)| fs::write(dir.join("brightness"), raw(to.clamp(1, STEPS), max).to_string()).is_ok())
 }
 
+/// The step chosen the last time, once the saves partition is there.
+pub fn start() {
+    if let Some(s) = fs::read_to_string(FILE).ok().and_then(|s| s.trim().parse().ok()) {
+        set(s);
+    }
+}
+
 pub fn change(by: i32) {
     if let Some(now) = device().and_then(|(dir, max)| chosen(&dir, max)) {
-        set(now + i64::from(by));
+        let to = (now + i64::from(by)).clamp(1, STEPS);
+        if set(to) && crate::saves_mounted() {
+            let _ = crate::keep(FILE, &to.to_string());
+        }
     }
 }
 

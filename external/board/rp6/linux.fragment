@@ -155,3 +155,8 @@ CONFIG_SOUNDWIRE=y
 CONFIG_SOUNDWIRE_QCOM=y
 CONFIG_PINCTRL_LPASS_LPI=y
 CONFIG_PINCTRL_SM8550_LPASS_LPI=y
+
+# Sleep: why it failed or who woke it, and whether the chip really reached its low power states.
+CONFIG_PM_DEBUG=y
+CONFIG_PM_ADVANCED_DEBUG=y
+CONFIG_QCOM_STATS=y

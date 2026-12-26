@@ -7,6 +7,8 @@
 //!   kexec                -> ok, then the kernel in /tmp/Image with /tmp/initrd starts, command line from /tmp/cmdline
 //!   guard                -> ok; the same files, but they start when this kernel crashes (needs crashkernel= at the start)
 //!   screen on|off        -> ok; off: Shard's picture leaves the screen to another program
+//!   time UNIX [ZONE]     -> ok; the PC's time and time zone
+//!   sleep [SECONDS]      -> ok, then sleeps, so many seconds at most
 //!   game on|off          -> ok; starts the card's game, or ends it and shows Shard's picture
 //!   reboot [REASON]      -> ok, then restarts; REASON "bootloader" opens the loader's menu and fastboot
 //!   off, stall           -> ok, then switches off, or looks like a main loop that stands still
@@ -38,6 +40,7 @@ pub enum Wish {
     /// The screen to Shard's own picture (true), or free for another program.
     Screen(bool),
     Game(bool),
+    Sleep(Option<Duration>),
 }
 
 static WISH: Mutex<Option<Wish>> = Mutex::new(None);
@@ -264,6 +267,12 @@ fn request(p: &mut Port, line: &str) -> Result<String, String> {
         "off" => wish(Wish::Off),
         "stall" => wish(Wish::Stall),
         "screen" if matches!(rest, "on" | "off") => wish(Wish::Screen(rest == "on")),
+        "time" => {
+            let (unix, zone) = rest.split_once(' ').unwrap_or((rest, ""));
+            crate::clock::told(unix.parse().map_err(|_| "bad time")?, zone)?;
+            Ok("ok".into())
+        }
+        "sleep" => wish(Wish::Sleep(if rest.is_empty() { None } else { Some(Duration::from_secs(number(Some(rest))? as u64)) })),
         "game" if matches!(rest, "on" | "off") => wish(Wish::Game(rest == "on")),
         _ => Err(format!("not understood: {line}")),
     }
@@ -356,7 +365,9 @@ mod tests {
         let none = std::ptr::null_mut();
         assert_eq!(unsafe { libc::openpty(&mut pc, &mut port, none, none as *const _, none as *const _) }, 0);
         // Not into the programs that other tests start: they would keep it open.
-        unsafe { [pc, port].map(|f| libc::fcntl(f, libc::F_SETFD, libc::FD_CLOEXEC)) };
+        for f in [pc, port] {
+            unsafe { libc::fcntl(f, libc::F_SETFD, libc::FD_CLOEXEC) };
+        }
         let path = fs::read_link(format!("/proc/self/fd/{port}")).unwrap();
         let (told, ended) = std::sync::mpsc::channel();
         std::thread::spawn(move || told.send(serve(path.to_str().unwrap())));

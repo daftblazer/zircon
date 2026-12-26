@@ -13,7 +13,8 @@ fn command(program: &str) -> Command {
     let mut c = Command::new(program);
     c.env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
         .env("XDG_RUNTIME_DIR", RUNTIME_DIR)
-        .env("XDG_STATE_HOME", "/run/shard/state")
+        // Here WirePlumber keeps the volumes, one for the speakers and one for the headphones.
+        .env("XDG_STATE_HOME", if crate::saves_mounted() { "/saves/shard/sound" } else { "/run/shard/state" })
         .env("HOME", "/run/shard")
         .stdin(Stdio::null());
     c
@@ -34,6 +35,14 @@ fn service(program: &str) -> Option<Child> {
 pub fn start() {
     std::thread::spawn(|| {
         let _ = std::fs::create_dir_all("/run/shard/state");
+        // The volumes lie on the saves partition, which comes a moment after the start. The sound card takes longer.
+        for _ in 0..60 {
+            if crate::saves_mounted() {
+                let _ = std::fs::create_dir_all("/saves/shard/sound");
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
         // The sound service finds the card through udev.
         let _ = command("udevd").arg("--daemon").status();
         let _ = command("udevadm").args(["trigger", "--action=add"]).status();

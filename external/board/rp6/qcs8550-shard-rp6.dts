@@ -279,6 +279,13 @@
 };
 
 /* The internal storage stays out of reach until Shard is meant to live there. The kernel has no driver for it either. */
+/* The clock's offset lies in a memory cell that this chip's driver can't read, and then there is no clock at all. Without it the
+ * chip's own count is there; shard-init keeps the offset. */
+&pmk8550_rtc {
+	/delete-property/ nvmem-cells;
+	/delete-property/ nvmem-cell-names;
+};
+
 &ufs_mem_hc { status = "disabled"; };
 &ufs_mem_phy { status = "disabled"; };
 

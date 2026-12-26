@@ -1,6 +1,7 @@
 //! Shard's PID 1. For now: shows a test picture, writes a log to the card and switches off on the power button.
 
 mod canvas;
+mod clock;
 mod clocks;
 mod facts;
 mod keys;
@@ -9,12 +10,14 @@ mod link;
 mod play;
 mod rest;
 mod screen;
+mod sleep;
 mod sound;
 mod watchdog;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::FileExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Switches itself off this long after its start or the PC's last request, so a device that shows nothing doesn't run its battery down.
@@ -76,6 +79,8 @@ fn main() {
     let mut keys = keys::Keys::default();
     let mut light = rest::Light::Full;
     let mut kept_light = None;
+    let mut own_light = false;
+    let mut rest_until: Option<Option<Duration>> = None;
     // The picture and its light start anew when the screen changes hands.
     let mut screen_since = Instant::now();
 
@@ -127,7 +132,11 @@ fn main() {
         // The game's partitions come with the card, moments after the start.
         if !game_sought && now < CARD_WAIT {
             game_ready |= mount_part(play::GAME_LABEL, play::GAME_DIR, "ext4", libc::MS_RDONLY | libc::MS_NOATIME);
-            saves_ready |= game_ready && mount_part(play::SAVES_LABEL, play::SAVES_DIR, "ext4", libc::MS_NOATIME);
+            if !saves_ready && mount_part(play::SAVES_LABEL, play::SAVES_DIR, "ext4", libc::MS_NOATIME) {
+                saves_ready = true;
+                SAVES_MOUNTED.store(true, Ordering::Relaxed);
+                clock::start();
+            }
             // Without its saves a game doesn't start: what is played would be lost.
             if game_ready && saves_ready && sound::ready() {
                 game_sought = true;
@@ -167,6 +176,10 @@ fn main() {
         if !lit {
             lit = light::set(light::AT_START);
         }
+        if lit && saves_ready && !own_light {
+            own_light = true;
+            light::start();
+        }
         let presses = keys.presses();
         let was_dark = light == rest::Light::Dark;
         let new_light = rest::light(keys.touched().max(Some(screen_since)).map_or(now, |t| t.elapsed()));
@@ -175,10 +188,14 @@ fn main() {
             light = new_light;
             next_draw = Duration::ZERO;
         }
-        // On a dark screen a button only wakes it.
+        // On a dark screen a button only wakes it; letting go of it doesn't count either.
+        if was_dark {
+            keys.forget_power();
+        }
         for press in presses.into_iter().filter(|_| !was_dark) {
             match press {
-                keys::Press::Power => {
+                keys::Press::Power => rest_until = Some(None),
+                keys::Press::PowerLong => {
                     game_over(&mut game, log_ready);
                     power_off("power button", log_ready, picture_at)
                 }
@@ -210,6 +227,7 @@ fn main() {
                     screen = None;
                 }
             }
+            Some(link::Wish::Sleep(limit)) => rest_until = Some(limit),
             Some(link::Wish::Game(true)) => game_wanted = true,
             Some(link::Wish::Game(false)) => {
                 game_over(&mut game, log_ready);
@@ -221,6 +239,19 @@ fn main() {
                 stall = true;
             }
             None => {}
+        }
+        if let Some(limit) = rest_until.take() {
+            say("going to sleep");
+            unsafe { libc::sync() };
+            // Let the PC have its answer.
+            std::thread::sleep(Duration::from_millis(200));
+            let why = sleep::sleep(limit, || keys.power_pressed());
+            keys.touch();
+            next_draw = Duration::ZERO;
+            if why == sleep::Woken::BatteryEmpty {
+                game_over(&mut game, log_ready);
+                power_off("battery empty", log_ready, picture_at);
+            }
         }
         if let Some((zone, t)) = facts::hottest().filter(|h| h.1 >= TOO_HOT_C) {
             game_over(&mut game, log_ready);
@@ -244,6 +275,24 @@ fn preview() {
     let mut panel = vec![0u32; canvas::W * canvas::H];
     c.turn_into(&mut panel, canvas::H);
     fs::write(format!("{path}.panel.ppm"), ppm(canvas::H, canvas::W, &panel)).unwrap();
+}
+
+static SAVES_MOUNTED: AtomicBool = AtomicBool::new(false);
+
+fn saves_mounted() -> bool {
+    SAVES_MOUNTED.load(Ordering::Relaxed)
+}
+
+/// Writes a small file so that either the old or the new one is there, whenever the power goes.
+fn keep(path: &str, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = std::path::Path::new(path).parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let new = format!("{path}.new");
+    let mut f = File::create(&new)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    fs::rename(&new, path)
 }
 
 /// A line in the kernel's log, which ends up in the log on the card.
@@ -329,10 +378,11 @@ fn finish(why: &str, menu: bool, log_ready: bool, picture_at: Option<(f64, f64)>
         let dir = std::ffi::CString::new(LOG_DIR).unwrap();
         unsafe { libc::umount(dir.as_ptr()) };
     }
-    let saves = std::ffi::CString::new(play::SAVES_DIR).unwrap();
-    unsafe { libc::umount(saves.as_ptr()) };
     set_menu_flag(menu);
     sound::stop();
+    let saves = std::ffi::CString::new(play::SAVES_DIR).unwrap();
+    SAVES_MOUNTED.store(false, Ordering::Relaxed);
+    unsafe { libc::umount(saves.as_ptr()) };
     stop_audio_dsp();
     // The answer to the PC is still on its way.
     std::thread::sleep(Duration::from_millis(200));
