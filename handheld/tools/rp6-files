@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copies a folder into a folder of a running Zircon, over USB: tools/rp6-files FOLDER /game/NAME
 
-For games on the internal storage; the system and a game keep running. Links are followed. Each file is compared after it is
+For games on the internal storage; the system and a game keep running. /game is writable only meanwhile. Links are followed. Each file is compared after it is
 sent and gets its name only then, so a copy that broke off goes on where it stopped: a file that is there with its size stays.
 """
 import sys
@@ -26,6 +26,17 @@ def main(top, to):
             sys.exit(f"on the device: exit {code}: {out.getvalue().decode(errors='replace')}")
         return out.getvalue().decode(errors="replace")
 
+    # Read only while games run from it; open for the copy.
+    sh("mount -o remount,rw /game")
+    try:
+        send(link, sh, top, to)
+    finally:
+        # Not after a lost link: then the next copy or start sees to it.
+        if sys.exc_info()[0] is not rp6.Gone:
+            sh("sync; mount -o remount,ro /game")
+
+
+def send(link, sh, top, to):
     q = shlex.quote
     files = sorted(os.path.relpath(os.path.join(d, f), top) for d, _, fs in os.walk(top, followlinks=True) for f in fs)
     dirs = sorted({os.path.dirname(f) for f in files})
@@ -57,7 +68,7 @@ def main(top, to):
                 if sent - told >= 1 << 30:
                     told = sent
                     print(f"{sent >> 20} of {need >> 20} MB, {sent / (1 << 20) / (time.time() - began):.0f} MB/s", flush=True)
-        if sh(f"sync {part}; sha256sum < {part}", 900).split()[0] != total.hexdigest():
+        if sh(f"sync; sha256sum < {part}", 900).split()[0] != total.hexdigest():
             sys.exit(f"{f}: arrived differently; run it again")
         sh(f"chmod {mode:o} {part} && mv {part} {q(goal)}")
     sh("rm -f /tmp/piece; sync")
